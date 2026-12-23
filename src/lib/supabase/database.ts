@@ -19,7 +19,8 @@ import { INITIAL_PROTOTYPE_STATE } from '@/lib/mock-data';
 export type DbUserRole = 'Hospital Staff' | 'IT Staff' | 'IT Contractor';
 
 export interface DbUserProfile {
-  id: string;
+  user_id?: string;
+  id?: string;
   full_name: string;
   email: string;
   staff_id: string | null;
@@ -48,7 +49,8 @@ export interface DbAssetRow {
 }
 
 export interface DbComplaintRow {
-  id: string;
+  complaints_id?: string;
+  id?: string;
   complaint_reference: string;
   user_id: string;
   asset_id: string | null;
@@ -140,7 +142,7 @@ export async function fetchAuthenticatedUserProfile(): Promise<DbUserProfile | n
   const { data, error } = await supabase
     .from('users')
     .select('*')
-    .eq('id', user.id)
+    .eq('user_id', user.id)
     .maybeSingle();
 
   if (error || !data) return null;
@@ -157,7 +159,7 @@ export async function updateMySupabaseProfile(
   >
 ) {
   const supabase = createClient();
-  return supabase.from('users').update(updates).eq('id', userId).select().single();
+  return supabase.from('users').update(updates).eq('user_id', userId).select().single();
 }
 
 export async function loadSupabaseIramsState(
@@ -204,8 +206,9 @@ export async function loadSupabaseIramsState(
 
   const users: User[] = dbUsers.map((u, idx) => {
     const numId = idx + 1;
-    idMaps.userUuidByNum[numId] = u.id;
-    idMaps.userNumByUuid[u.id] = numId;
+    const uid = u.user_id ?? u.id ?? '';
+    idMaps.userUuidByNum[numId] = uid;
+    idMaps.userNumByUuid[uid] = numId;
     return {
       User_ID: numId,
       Staff_ID: u.staff_id,
@@ -250,8 +253,9 @@ export async function loadSupabaseIramsState(
 
   const complaints: Complaint[] = dbComplaints.map((c, idx) => {
     const numId = idx + 1;
-    idMaps.complaintUuidByNum[numId] = c.id;
-    idMaps.complaintNumByUuid[c.id] = numId;
+    const cid = c.complaints_id ?? c.id ?? '';
+    idMaps.complaintUuidByNum[numId] = cid;
+    idMaps.complaintNumByUuid[cid] = numId;
     return {
       Complaint_ID: numId,
       Reference_No: c.complaint_reference,

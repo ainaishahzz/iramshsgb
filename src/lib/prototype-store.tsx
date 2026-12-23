@@ -334,7 +334,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
         location: input.complaintLocation.trim(),
         status: 'Open',
       })
-      .select()
+      .select('complaints_id, complaint_reference')
       .single();
 
     if (insertErr || !inserted) {
@@ -344,7 +344,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     }
 
     const { error: progressErr } = await supabase.from('complaint_progress').insert({
-      complaint_id: inserted.id,
+      complaint_id: inserted.complaints_id,
       updated_by: user.id,
       status: 'Open',
       progress_description: 'Aduan baru dihantar melalui Borang Aduan IT digital (HSgB-IT-FORM-006).',
@@ -449,7 +449,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
           await supabase
             .from('complaints')
             .update({ status: targetStatus })
-            .eq('id', complaintUuid);
+            .eq('complaints_id', complaintUuid);
           await supabase.from('complaint_progress').insert({
             complaint_id: complaintUuid,
             updated_by: supabaseAuthId,
@@ -496,7 +496,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
           const { error } = await supabase
             .from('complaints')
             .update({ status })
-            .eq('id', complaintUuid);
+            .eq('complaints_id', complaintUuid);
           if (error) {
             setLastError(error.message);
             return;
@@ -577,7 +577,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
           await supabase
             .from('complaints')
             .update({ status: 'Completed' })
-            .eq('id', complaintUuid);
+            .eq('complaints_id', complaintUuid);
           await supabase.from('complaint_progress').insert({
             complaint_id: complaintUuid,
             updated_by: supabaseAuthId,
@@ -649,7 +649,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
             await supabase
               .from('complaints')
               .update({ status: nextStatus })
-              .eq('id', complaintUuid);
+              .eq('complaints_id', complaintUuid);
           }
           await refreshFromSupabase(supabaseAuthId);
         })();

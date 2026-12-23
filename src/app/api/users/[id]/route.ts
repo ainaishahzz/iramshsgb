@@ -24,7 +24,7 @@ export async function PATCH(
     const { data: callerProfile } = await supabase
       .from('users')
       .select('role')
-      .eq('id', user.id)
+      .eq('user_id', user.id)
       .maybeSingle();
 
     if (callerProfile?.role !== 'IT Staff') {
@@ -74,7 +74,7 @@ export async function PATCH(
         role,
         account_status: accountStatus,
       })
-      .eq('id', targetUserId)
+      .eq('user_id', targetUserId)
       .select()
       .single();
 

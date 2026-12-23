@@ -20,7 +20,7 @@ export async function POST(request: Request) {
     const { data: callerProfile } = await supabase
       .from('users')
       .select('role')
-      .eq('id', user.id)
+      .eq('user_id', user.id)
       .maybeSingle();
 
     if (callerProfile?.role !== 'IT Staff') {
@@ -70,7 +70,7 @@ export async function POST(request: Request) {
     // Check duplicate email or staff_id before creating Auth user
     const { data: existingEmail } = await admin
       .from('users')
-      .select('id')
+      .select('user_id')
       .eq('email', email)
       .maybeSingle();
 
@@ -84,7 +84,7 @@ export async function POST(request: Request) {
     if (staffId) {
       const { data: existingStaffId } = await admin
         .from('users')
-        .select('id')
+        .select('user_id')
         .eq('staff_id', staffId)
         .maybeSingle();
 
@@ -119,7 +119,7 @@ export async function POST(request: Request) {
       .from('users')
       .upsert(
         {
-          id: newUserId,
+          user_id: newUserId,
           full_name: fullName,
           email,
           staff_id: staffId,
@@ -131,7 +131,7 @@ export async function POST(request: Request) {
           role,
           account_status: accountStatus,
         },
-        { onConflict: 'id' }
+        { onConflict: 'user_id' }
       )
       .select()
       .single();
