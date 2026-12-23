@@ -166,44 +166,52 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
   );
 
   useEffect(() => {
-    const supabase = createClient();
+    let subscription: { unsubscribe: () => void } | null = null;
 
-    const syncAuth = async () => {
-      try {
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
+    try {
+      const supabase = createClient();
 
-        if (!user) {
-          setSupabaseAuthId(null);
-          setSupabaseIdMaps(null);
-          setCurrentUserId(null);
-          setState(EMPTY_STATE);
-          return;
+      const syncAuth = async () => {
+        try {
+          const {
+            data: { user },
+          } = await supabase.auth.getUser();
+
+          if (!user) {
+            setSupabaseAuthId(null);
+            setSupabaseIdMaps(null);
+            setCurrentUserId(null);
+            setState(EMPTY_STATE);
+            return;
+          }
+
+          setSupabaseAuthId(user.id);
+          await refreshFromSupabase(
+            user.id,
+            user.email,
+            user.user_metadata?.full_name as string | undefined
+          );
+        } catch (err) {
+          setLastError(err instanceof Error ? err.message : 'Failed to sync session');
+        } finally {
+          setIsHydrated(true);
         }
+      };
 
-        setSupabaseAuthId(user.id);
-        await refreshFromSupabase(
-          user.id,
-          user.email,
-          user.user_metadata?.full_name as string | undefined
-        );
-      } catch (err) {
-        setLastError(err instanceof Error ? err.message : 'Failed to sync session');
-      } finally {
-        setIsHydrated(true);
-      }
-    };
-
-    void syncAuth();
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(() => {
       void syncAuth();
-    });
 
-    return () => subscription.unsubscribe();
+      const authListener = supabase.auth.onAuthStateChange(() => {
+        void syncAuth();
+      });
+      subscription = authListener.data.subscription;
+    } catch (err) {
+      setLastError(err instanceof Error ? err.message : 'Supabase client initialization failed');
+      setIsHydrated(true);
+    }
+
+    return () => {
+      subscription?.unsubscribe();
+    };
   }, [refreshFromSupabase]);
 
   const currentUser = currentUserId
@@ -235,8 +243,12 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
-    const supabase = createClient();
-    await supabase.auth.signOut();
+    try {
+      const supabase = createClient();
+      await supabase.auth.signOut();
+    } catch {
+      // ignore if client unavailable
+    }
     setSupabaseAuthId(null);
     setSupabaseIdMaps(null);
     setCurrentUserId(null);
