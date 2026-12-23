@@ -1,0 +1,784 @@
+'use client';
+
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import {
+  AccountType,
+  Asset,
+  Complaint,
+  ComplaintAllocation,
+  ComplaintCategory,
+  ComplaintFeedback,
+  ComplaintProgress,
+  ComplaintResolution,
+  ComplaintStatus,
+  ContractCoverageStatus,
+  IramsPrototypeState,
+  SupportLevel,
+  User,
+} from '@/types/irams';
+import { createClient } from '@/lib/supabase/client';
+import {
+  loadSupabaseIramsState,
+  SupabaseIdMaps,
+  updateMySupabaseProfile,
+} from '@/lib/supabase/database';
+
+const BORANG_CATEGORIES: ComplaintCategory[] = [
+  {
+    Category_ID: 1,
+    Category_Name: 'Komputer / Notebook',
+    Category_Description: 'Desktop PC, monitor, laptop, UPS, keyboard, and workstation issues',
+  },
+  {
+    Category_ID: 2,
+    Category_Name: 'Pencetak',
+    Category_Description: 'Laser printer, thermal barcode printer, toner, or paper jam faults',
+  },
+  {
+    Category_ID: 3,
+    Category_Name: 'Internet',
+    Category_Description: 'LAN port, hospital Wi-Fi, network switch, or 1GovNet connectivity',
+  },
+  {
+    Category_ID: 4,
+    Category_Name: 'Lain-lain',
+    Category_Description: 'HIS/KKM applications, ID resets, or other ICT issues',
+  },
+];
+
+const EMPTY_STATE: IramsPrototypeState = {
+  users: [],
+  categories: BORANG_CATEGORIES,
+  assets: [],
+  complaints: [],
+  allocations: [],
+  progress: [],
+  feedback: [],
+  resolutions: [],
+  monitoring: [],
+};
+
+interface SubmitComplaintInput {
+  categoryId: number;
+  otherCategoryDetail?: string;
+  assetSerialOrCode?: string;
+  complaintLocation: string;
+  problemDescription: string;
+}
+
+interface UpdateProfileInput {
+  name: string;
+  department: string;
+  positionGrade: string;
+  contactNumber: string;
+  extensionNumber: string;
+  workLocation: string;
+}
+
+interface AllocateComplaintInput {
+  complaintId: number;
+  allocatedPersonnelId: number;
+  allocatedTeam: string;
+  supportLevel: SupportLevel;
+  remarks: string;
+  escalationReason?: string;
+  newStatus?: ComplaintStatus;
+}
+
+interface ResolveComplaintInput {
+  complaintId: number;
+  troubleshootingActions: string;
+  troubleshootingMethod: string;
+  resolutionDetails: string;
+  remarks: string;
+  equipmentReplacementDetails: string;
+}
+
+interface SubmitFeedbackInput {
+  complaintId: number;
+  isResolvedConfirmed: boolean;
+  feedbackDetails: string;
+}
+
+interface AddAssetInput {
+  assetType: string;
+  serialNumber: string;
+  assetCode: string;
+  assetLocation: string;
+  deviceId: string;
+  ipAddress: string;
+  contractCoverageStatus: ContractCoverageStatus;
+}
+
+interface AddUserInput {
+  name: string;
+  department: string;
+  positionGrade: string;
+  contactNumber: string;
+  extensionNumber: string;
+  workLocation: string;
+  loginId: string;
+  accountType: AccountType;
+}
+
+interface PrototypeContextValue {
+  state: IramsPrototypeState;
+  currentUser: User | null;
+  isHydrated: boolean;
+  isSupabaseConnected: boolean;
+  lastError: string | null;
+  signInWithSupabase: (email: string, password: string) => Promise<{ error: string | null }>;
+  logout: () => Promise<void>;
+  submitComplaint: (
+    input: SubmitComplaintInput
+  ) => Promise<{ complaint: Complaint | null; error: string | null }>;
+  allocateComplaint: (input: AllocateComplaintInput) => void;
+  updateComplaintStatus: (complaintId: number, status: ComplaintStatus, details: string) => void;
+  resolveComplaint: (input: ResolveComplaintInput) => void;
+  submitFeedback: (input: SubmitFeedbackInput) => void;
+  markNotificationRead: (monitoringId: number) => void;
+  markAllNotificationsRead: () => void;
+  addAsset: (input: AddAssetInput) => Asset;
+  addUser: (input: AddUserInput) => User;
+  updateUserProfile: (input: UpdateProfileInput) => void;
+  resetDemoData: () => void;
+}
+
+const PrototypeContext = createContext<PrototypeContextValue | null>(null);
+
+export function PrototypeProvider({ children }: { children: React.ReactNode }) {
+  const [state, setState] = useState<IramsPrototypeState>(EMPTY_STATE);
+  const [currentUserId, setCurrentUserId] = useState<number | null>(null);
+  const [supabaseAuthId, setSupabaseAuthId] = useState<string | null>(null);
+  const [supabaseIdMaps, setSupabaseIdMaps] = useState<SupabaseIdMaps | null>(null);
+  const [isHydrated, setIsHydrated] = useState(false);
+  const [lastError, setLastError] = useState<string | null>(null);
+
+  const refreshFromSupabase = useCallback(
+    async (authId: string, email?: string, fullName?: string) => {
+      const loaded = await loadSupabaseIramsState(authId, email, fullName);
+      setState(loaded.state);
+      setSupabaseIdMaps(loaded.idMaps);
+      setCurrentUserId(loaded.currentUserNumId);
+      setLastError(loaded.dbError);
+    },
+    []
+  );
+
+  useEffect(() => {
+    const supabase = createClient();
+
+    const syncAuth = async () => {
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+
+        if (!user) {
+          setSupabaseAuthId(null);
+          setSupabaseIdMaps(null);
+          setCurrentUserId(null);
+          setState(EMPTY_STATE);
+          return;
+        }
+
+        setSupabaseAuthId(user.id);
+        await refreshFromSupabase(
+          user.id,
+          user.email,
+          user.user_metadata?.full_name as string | undefined
+        );
+      } catch (err) {
+        setLastError(err instanceof Error ? err.message : 'Failed to sync session');
+      } finally {
+        setIsHydrated(true);
+      }
+    };
+
+    void syncAuth();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(() => {
+      void syncAuth();
+    });
+
+    return () => subscription.unsubscribe();
+  }, [refreshFromSupabase]);
+
+  const currentUser = currentUserId
+    ? state.users.find((u) => u.User_ID === currentUserId) ?? null
+    : null;
+
+  const signInWithSupabase = async (
+    email: string,
+    password: string
+  ): Promise<{ error: string | null }> => {
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) {
+        return { error: error.message };
+      }
+      if (data.user) {
+        setSupabaseAuthId(data.user.id);
+        await refreshFromSupabase(
+          data.user.id,
+          data.user.email,
+          data.user.user_metadata?.full_name as string | undefined
+        );
+      }
+      return { error: null };
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : 'Authentication failed' };
+    }
+  };
+
+  const logout = async () => {
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    setSupabaseAuthId(null);
+    setSupabaseIdMaps(null);
+    setCurrentUserId(null);
+    setState(EMPTY_STATE);
+  };
+
+  const submitComplaint = async (
+    input: SubmitComplaintInput
+  ): Promise<{ complaint: Complaint | null; error: string | null }> => {
+    const supabase = createClient();
+    const {
+      data: { user },
+      error: authErr,
+    } = await supabase.auth.getUser();
+
+    if (authErr || !user) {
+      const msg = authErr?.message || 'You must be signed in to submit a complaint.';
+      setLastError(msg);
+      return { complaint: null, error: msg };
+    }
+
+    const refNo = `IRAMS-2026-${String(Date.now()).slice(-6)}`;
+    const assetInput = input.assetSerialOrCode?.trim() ?? '';
+    let resolvedAssetUuid: string | null = null;
+
+    if (assetInput) {
+      const existingAsset = state.assets.find(
+        (a) =>
+          a.Asset_Code.toLowerCase() === assetInput.toLowerCase() ||
+          a.Serial_Number.toLowerCase() === assetInput.toLowerCase()
+      );
+      if (existingAsset) {
+        resolvedAssetUuid = supabaseIdMaps?.assetUuidByNum[existingAsset.Asset_ID] ?? null;
+      } else {
+        const { data: assetMatch } = await supabase
+          .from('assets')
+          .select('id')
+          .or(`asset_code.ilike.${assetInput},asset_serial_number.ilike.${assetInput}`)
+          .maybeSingle();
+        resolvedAssetUuid = assetMatch?.id ?? null;
+      }
+    }
+
+    const otherDetail = input.otherCategoryDetail?.trim() || null;
+    const categoryName =
+      state.categories.find((c) => c.Category_ID === input.categoryId)?.Category_Name ??
+      'Lain-lain';
+
+    const descriptionWithAsset =
+      assetInput && !resolvedAssetUuid
+        ? `${input.problemDescription.trim()}\n[No. Siri Aset: ${assetInput}]`
+        : input.problemDescription.trim();
+
+    const { data: inserted, error: insertErr } = await supabase
+      .from('complaints')
+      .insert({
+        complaint_reference: refNo,
+        user_id: user.id,
+        asset_id: resolvedAssetUuid,
+        complaint_category: categoryName,
+        other_category_detail: otherDetail,
+        complaint_title: `${categoryName} - ${input.complaintLocation.trim()}`,
+        complaint_description: descriptionWithAsset,
+        location: input.complaintLocation.trim(),
+        status: 'Open',
+      })
+      .select()
+      .single();
+
+    if (insertErr || !inserted) {
+      const msg = insertErr?.message || 'Failed to save complaint to Supabase.';
+      setLastError(msg);
+      return { complaint: null, error: msg };
+    }
+
+    const { error: progressErr } = await supabase.from('complaint_progress').insert({
+      complaint_id: inserted.id,
+      updated_by: user.id,
+      status: 'Open',
+      progress_description: 'Aduan baru dihantar melalui Borang Aduan IT digital (HSgB-IT-FORM-006).',
+    });
+
+    if (progressErr) {
+      setLastError(progressErr.message);
+      return { complaint: null, error: progressErr.message };
+    }
+
+    const loaded = await loadSupabaseIramsState(
+      user.id,
+      user.email,
+      user.user_metadata?.full_name as string | undefined
+    );
+    setState(loaded.state);
+    setSupabaseIdMaps(loaded.idMaps);
+    setCurrentUserId(loaded.currentUserNumId);
+    setLastError(loaded.dbError);
+
+    const createdComplaint =
+      loaded.state.complaints.find((c) => c.Reference_No === inserted.complaint_reference) ?? null;
+
+    if (!createdComplaint) {
+      return {
+        complaint: null,
+        error: loaded.dbError || 'Complaint was inserted but could not be reloaded.',
+      };
+    }
+
+    return { complaint: createdComplaint, error: null };
+  };
+
+  const allocateComplaint = (input: AllocateComplaintInput) => {
+    const actorId = currentUser?.User_ID ?? 1;
+    const nowIso = new Date().toISOString();
+    const assignee = state.users.find((u) => u.User_ID === input.allocatedPersonnelId);
+    const targetStatus: ComplaintStatus =
+      input.newStatus ??
+      (assignee?.Account_Type === 'CONTRACTOR' ? 'Assigned to Contractor' : 'In Progress');
+
+    const actionLabel = (
+      input.escalationReason
+        ? `Dieskalasi ke ${input.supportLevel} (${assignee?.Name ?? 'Team'}): ${input.escalationReason}`
+        : `Ditugaskan kepada ${assignee?.Name ?? 'Petugas'} (${input.supportLevel} — ${input.allocatedTeam}). ${input.remarks}`
+    ).trim();
+
+    setState((prev) => {
+      const nextAllocId =
+        (prev.allocations.reduce((m, a) => Math.max(m, a.Allocation_ID), 0) || 0) + 1;
+      const nextProgId =
+        (prev.progress.reduce((m, p) => Math.max(m, p.Progress_ID), 0) || 0) + 1;
+
+      const newAlloc: ComplaintAllocation = {
+        Allocation_ID: nextAllocId,
+        Complaint_ID: input.complaintId,
+        Allocated_Personnel_ID: input.allocatedPersonnelId,
+        Allocated_Team: input.allocatedTeam,
+        Support_Level: input.supportLevel,
+        Allocation_Date: nowIso,
+        Allocation_Remarks: input.remarks || null,
+        Escalation_Reason: input.escalationReason || null,
+      };
+
+      const newProg: ComplaintProgress = {
+        Progress_ID: nextProgId,
+        Complaint_ID: input.complaintId,
+        Status: targetStatus,
+        Updated_By: actorId,
+        Updated_Date: nowIso,
+        Update_Details: actionLabel,
+      };
+
+      return {
+        ...prev,
+        complaints: prev.complaints.map((c) =>
+          c.Complaint_ID === input.complaintId ? { ...c, Current_Status: targetStatus } : c
+        ),
+        allocations: [...prev.allocations, newAlloc],
+        progress: [...prev.progress, newProg],
+      };
+    });
+
+    if (supabaseAuthId && supabaseIdMaps) {
+      const complaintUuid = supabaseIdMaps.complaintUuidByNum[input.complaintId];
+      const assigneeUuid = supabaseIdMaps.userUuidByNum[input.allocatedPersonnelId];
+      if (complaintUuid && assigneeUuid) {
+        const supabase = createClient();
+        void (async () => {
+          const { error: mgmtErr } = await supabase.from('complaint_management').insert({
+            complaint_id: complaintUuid,
+            assigned_to: assigneeUuid,
+            assigned_by: supabaseAuthId,
+            support_level: input.supportLevel,
+            remarks: input.remarks || null,
+            escalation_reason: input.escalationReason || null,
+          });
+          if (mgmtErr) {
+            setLastError(mgmtErr.message);
+            return;
+          }
+          await supabase
+            .from('complaints')
+            .update({ status: targetStatus })
+            .eq('id', complaintUuid);
+          await supabase.from('complaint_progress').insert({
+            complaint_id: complaintUuid,
+            updated_by: supabaseAuthId,
+            status: targetStatus,
+            progress_description: actionLabel,
+          });
+          await refreshFromSupabase(supabaseAuthId);
+        })();
+      }
+    }
+  };
+
+  const updateComplaintStatus = (complaintId: number, status: ComplaintStatus, details: string) => {
+    const actorId = currentUser?.User_ID ?? 1;
+    const nowIso = new Date().toISOString();
+    const note = details.trim() || `Status dikemaskini kepada ${status}.`;
+
+    setState((prev) => {
+      const nextProgId =
+        (prev.progress.reduce((m, p) => Math.max(m, p.Progress_ID), 0) || 0) + 1;
+      const newProg: ComplaintProgress = {
+        Progress_ID: nextProgId,
+        Complaint_ID: complaintId,
+        Status: status,
+        Updated_By: actorId,
+        Updated_Date: nowIso,
+        Update_Details: note,
+      };
+
+      return {
+        ...prev,
+        complaints: prev.complaints.map((c) =>
+          c.Complaint_ID === complaintId ? { ...c, Current_Status: status } : c
+        ),
+        progress: [...prev.progress, newProg],
+      };
+    });
+
+    if (supabaseAuthId && supabaseIdMaps) {
+      const complaintUuid = supabaseIdMaps.complaintUuidByNum[complaintId];
+      if (complaintUuid) {
+        const supabase = createClient();
+        void (async () => {
+          const { error } = await supabase
+            .from('complaints')
+            .update({ status })
+            .eq('id', complaintUuid);
+          if (error) {
+            setLastError(error.message);
+            return;
+          }
+          await supabase.from('complaint_progress').insert({
+            complaint_id: complaintUuid,
+            updated_by: supabaseAuthId,
+            status,
+            progress_description: note,
+          });
+          await refreshFromSupabase(supabaseAuthId);
+        })();
+      }
+    }
+  };
+
+  const resolveComplaint = (input: ResolveComplaintInput) => {
+    const actorId = currentUser?.User_ID ?? 1;
+    const nowIso = new Date().toISOString();
+    const note = `Resolusi direkodkan: ${input.resolutionDetails.trim()}. Menunggu pengesahan pengadu.`;
+
+    setState((prev) => {
+      const nextResId =
+        (prev.resolutions.reduce((m, r) => Math.max(m, r.Resolution_ID), 0) || 0) + 1;
+      const nextProgId =
+        (prev.progress.reduce((m, p) => Math.max(m, p.Progress_ID), 0) || 0) + 1;
+
+      const newRes: ComplaintResolution = {
+        Resolution_ID: nextResId,
+        Complaint_ID: input.complaintId,
+        Troubleshooting_Actions: input.troubleshootingActions.trim(),
+        Troubleshooting_Method: input.troubleshootingMethod.trim(),
+        Resolution_Details: input.resolutionDetails.trim(),
+        Resolved_By: actorId,
+        Completion_Date: nowIso.slice(0, 10),
+        Completion_Time: nowIso.slice(11, 19),
+        Remarks: input.remarks.trim() || null,
+        Equipment_Replacement_Details: input.equipmentReplacementDetails.trim() || null,
+        Record_Date: nowIso,
+      };
+
+      const newProg: ComplaintProgress = {
+        Progress_ID: nextProgId,
+        Complaint_ID: input.complaintId,
+        Status: 'Completed',
+        Updated_By: actorId,
+        Updated_Date: nowIso,
+        Update_Details: note,
+      };
+
+      return {
+        ...prev,
+        complaints: prev.complaints.map((c) =>
+          c.Complaint_ID === input.complaintId ? { ...c, Current_Status: 'Completed' } : c
+        ),
+        resolutions: [...prev.resolutions, newRes],
+        progress: [...prev.progress, newProg],
+      };
+    });
+
+    if (supabaseAuthId && supabaseIdMaps) {
+      const complaintUuid = supabaseIdMaps.complaintUuidByNum[input.complaintId];
+      if (complaintUuid) {
+        const supabase = createClient();
+        void (async () => {
+          const { error: resErr } = await supabase.from('complaint_resolution_history').insert({
+            complaint_id: complaintUuid,
+            resolved_by: supabaseAuthId,
+            troubleshooting_actions: input.troubleshootingActions.trim(),
+            troubleshooting_method: input.troubleshootingMethod.trim(),
+            resolution_description: input.resolutionDetails.trim(),
+            equipment_replacement_details: input.equipmentReplacementDetails.trim() || null,
+          });
+          if (resErr) {
+            setLastError(resErr.message);
+            return;
+          }
+          await supabase
+            .from('complaints')
+            .update({ status: 'Completed' })
+            .eq('id', complaintUuid);
+          await supabase.from('complaint_progress').insert({
+            complaint_id: complaintUuid,
+            updated_by: supabaseAuthId,
+            status: 'Completed',
+            progress_description: note,
+          });
+          await refreshFromSupabase(supabaseAuthId);
+        })();
+      }
+    }
+  };
+
+  const submitFeedback = (input: SubmitFeedbackInput) => {
+    const actorId = currentUser?.User_ID ?? 1;
+    const nowIso = new Date().toISOString();
+    const nextStatus: ComplaintStatus = input.isResolvedConfirmed ? 'Closed' : 'In Progress';
+
+    setState((prev) => {
+      const nextFbId = (prev.feedback.reduce((m, f) => Math.max(m, f.Feedback_ID), 0) || 0) + 1;
+      const nextProgId =
+        (prev.progress.reduce((m, p) => Math.max(m, p.Progress_ID), 0) || 0) + 1;
+
+      const newFb: ComplaintFeedback = {
+        Feedback_ID: nextFbId,
+        Complaint_ID: input.complaintId,
+        User_ID: actorId,
+        Is_Resolved_Confirmed: input.isResolvedConfirmed,
+        Feedback_Details: input.feedbackDetails.trim(),
+        Feedback_Date: nowIso,
+      };
+
+      const newProg: ComplaintProgress = {
+        Progress_ID: nextProgId,
+        Complaint_ID: input.complaintId,
+        Status: nextStatus,
+        Updated_By: actorId,
+        Updated_Date: nowIso,
+        Update_Details: input.isResolvedConfirmed
+          ? `Pengadu mengesahkan isu selesai: "${input.feedbackDetails.trim()}"`
+          : `Pengadu memaklumkan isu masih berulang: "${input.feedbackDetails.trim()}"`,
+      };
+
+      return {
+        ...prev,
+        complaints: prev.complaints.map((c) =>
+          c.Complaint_ID === input.complaintId ? { ...c, Current_Status: nextStatus } : c
+        ),
+        feedback: [...prev.feedback, newFb],
+        progress: [...prev.progress, newProg],
+      };
+    });
+
+    if (supabaseAuthId && supabaseIdMaps) {
+      const complaintUuid = supabaseIdMaps.complaintUuidByNum[input.complaintId];
+      if (complaintUuid) {
+        const supabase = createClient();
+        void (async () => {
+          const { error: fbErr } = await supabase.from('complaint_feedback').insert({
+            complaint_id: complaintUuid,
+            user_id: supabaseAuthId,
+            is_resolved_confirmed: input.isResolvedConfirmed,
+            feedback_details: input.feedbackDetails.trim(),
+          });
+          if (fbErr) {
+            setLastError(fbErr.message);
+            return;
+          }
+          if (currentUser?.Account_Type === 'IT_STAFF') {
+            await supabase
+              .from('complaints')
+              .update({ status: nextStatus })
+              .eq('id', complaintUuid);
+          }
+          await refreshFromSupabase(supabaseAuthId);
+        })();
+      }
+    }
+  };
+
+  const markNotificationRead = (monitoringId: number) => {
+    setState((prev) => ({
+      ...prev,
+      monitoring: prev.monitoring.map((m) =>
+        m.Monitoring_ID === monitoringId ? { ...m, Notification_Status: 'Read' } : m
+      ),
+    }));
+  };
+
+  const markAllNotificationsRead = () => {
+    if (!currentUser) return;
+    setState((prev) => ({
+      ...prev,
+      monitoring: prev.monitoring.map((m) =>
+        m.Recipient_ID === currentUser.User_ID || currentUser.Account_Type === 'IT_STAFF'
+          ? { ...m, Notification_Status: 'Read' }
+          : m
+      ),
+    }));
+  };
+
+  const addAsset = (input: AddAssetInput): Asset => {
+    const nextId = (state.assets.reduce((m, a) => Math.max(m, a.Asset_ID), 0) || 0) + 1;
+    const newAsset: Asset = {
+      Asset_ID: nextId,
+      Asset_Type: input.assetType.trim(),
+      Serial_Number: input.serialNumber.trim(),
+      Asset_Code: input.assetCode.trim(),
+      Asset_Location: input.assetLocation.trim(),
+      Device_ID: input.deviceId.trim() || null,
+      IP_Address: input.ipAddress.trim() || null,
+      Contract_Coverage_Status: input.contractCoverageStatus,
+    };
+    setState((prev) => ({ ...prev, assets: [newAsset, ...prev.assets] }));
+
+    if (supabaseAuthId) {
+      const supabase = createClient();
+      void (async () => {
+        const { error } = await supabase.from('assets').insert({
+          asset_name: input.assetType.trim(),
+          asset_serial_number: input.serialNumber.trim(),
+          asset_code: input.assetCode.trim(),
+          asset_category: input.assetType.trim(),
+          location: input.assetLocation.trim(),
+          device_id: input.deviceId.trim() || null,
+          ip_address: input.ipAddress.trim() || null,
+          asset_status: input.contractCoverageStatus,
+        });
+        if (error) {
+          setLastError(error.message);
+          return;
+        }
+        await refreshFromSupabase(supabaseAuthId);
+      })();
+    }
+
+    return newAsset;
+  };
+
+  const addUser = (input: AddUserInput): User => {
+    const nextId = (state.users.reduce((m, u) => Math.max(m, u.User_ID), 0) || 0) + 1;
+    const newUser: User = {
+      User_ID: nextId,
+      Name: input.name.trim(),
+      Department: input.department.trim(),
+      Position_Grade: input.positionGrade.trim(),
+      Contact_Number: input.contactNumber.trim(),
+      Extension_Number: input.extensionNumber.trim() || null,
+      Work_Location: input.workLocation.trim(),
+      Login_ID: input.loginId.trim(),
+      Account_Type: input.accountType,
+      Created_At: new Date().toISOString(),
+    };
+    setState((prev) => ({ ...prev, users: [...prev.users, newUser] }));
+    return newUser;
+  };
+
+  const updateUserProfile = (input: UpdateProfileInput) => {
+    if (!currentUser) return;
+    setState((prev) => ({
+      ...prev,
+      users: prev.users.map((u) =>
+        u.User_ID === currentUser.User_ID
+          ? {
+              ...u,
+              Name: input.name.trim(),
+              Department: input.department.trim(),
+              Position_Grade: input.positionGrade.trim(),
+              Contact_Number: input.contactNumber.trim(),
+              Extension_Number: input.extensionNumber.trim() || null,
+              Work_Location: input.workLocation.trim(),
+            }
+          : u
+      ),
+    }));
+
+    if (supabaseAuthId) {
+      void (async () => {
+        const { error } = await updateMySupabaseProfile(supabaseAuthId, {
+          full_name: input.name.trim(),
+          department: input.department.trim(),
+          position: input.positionGrade.trim(),
+          phone_number: input.contactNumber.trim(),
+          extension_number: input.extensionNumber.trim() || null,
+          work_location: input.workLocation.trim(),
+        });
+        if (error) {
+          setLastError(error.message);
+          return;
+        }
+        await refreshFromSupabase(supabaseAuthId);
+      })();
+    }
+  };
+
+  const resetDemoData = () => {
+    if (supabaseAuthId) {
+      void refreshFromSupabase(supabaseAuthId);
+    }
+  };
+
+  return (
+    <PrototypeContext.Provider
+      value={{
+        state,
+        currentUser,
+        isHydrated,
+        isSupabaseConnected: Boolean(supabaseAuthId),
+        lastError,
+        signInWithSupabase,
+        logout,
+        submitComplaint,
+        allocateComplaint,
+        updateComplaintStatus,
+        resolveComplaint,
+        submitFeedback,
+        markNotificationRead,
+        markAllNotificationsRead,
+        addAsset,
+        addUser,
+        updateUserProfile,
+        resetDemoData,
+      }}
+    >
+      {children}
+    </PrototypeContext.Provider>
+  );
+}
+
+export function usePrototype() {
+  const ctx = useContext(PrototypeContext);
+  if (!ctx) {
+    throw new Error('usePrototype must be used within PrototypeProvider');
+  }
+  return ctx;
+}
