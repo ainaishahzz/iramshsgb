@@ -62,13 +62,17 @@ export async function updateSession(request: NextRequest) {
 
     const role = profile?.role ?? 'Hospital Staff';
 
-    if ((pathname.startsWith('/users') || pathname.startsWith('/reports')) && role !== 'IT Staff') {
+    if (pathname.startsWith('/reports') && role !== 'IT Staff') {
       const dashUrl = request.nextUrl.clone();
       dashUrl.pathname = '/dashboard';
       return NextResponse.redirect(dashUrl);
     }
 
-    if (pathname.startsWith('/assets') && role !== 'IT Staff' && role !== 'IT Contractor') {
+    if (
+      (pathname.startsWith('/assets') || pathname.startsWith('/users')) &&
+      role !== 'IT Staff' &&
+      role !== 'IT Contractor'
+    ) {
       const dashUrl = request.nextUrl.clone();
       dashUrl.pathname = '/dashboard';
       return NextResponse.redirect(dashUrl);

@@ -19,8 +19,11 @@ export type SlaStatus = 'Within SLA' | 'At Risk' | 'Overdue' | 'Met' | 'Pending 
 
 export type AlertStatus = 'None' | 'Triggered' | 'Acknowledged';
 
+export type AccountStatus = 'Active' | 'Inactive';
+
 export interface User {
   User_ID: number;
+  Staff_ID?: string | null;
   Name: string;
   Department: string;
   Position_Grade: string;
@@ -29,6 +32,7 @@ export interface User {
   Work_Location: string;
   Login_ID: string;
   Account_Type: AccountType;
+  Account_Status?: AccountStatus;
   Created_At: string;
 }
 

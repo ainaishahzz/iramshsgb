@@ -23,7 +23,9 @@ export default function ProfilePage() {
   const [contactNumber, setContactNumber] = useState('');
   const [extensionNumber, setExtensionNumber] = useState('');
   const [workLocation, setWorkLocation] = useState('');
+  const [profileError, setProfileError] = useState('');
   const [profileToast, setProfileToast] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -43,10 +45,19 @@ export default function ProfilePage() {
 
   if (!currentUser) return null;
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !department.trim() || !workLocation.trim()) return;
-    updateUserProfile({
+    if (savingProfile) return;
+    if (!name.trim() || !department.trim() || !workLocation.trim()) {
+      setProfileError('Full Name, Department, and Work Location are required.');
+      return;
+    }
+
+    setSavingProfile(true);
+    setProfileError('');
+    setProfileToast('');
+
+    const { error } = await updateUserProfile({
       name,
       department,
       positionGrade,
@@ -54,6 +65,14 @@ export default function ProfilePage() {
       extensionNumber,
       workLocation,
     });
+
+    setSavingProfile(false);
+
+    if (error) {
+      setProfileError(error);
+      return;
+    }
+
     setProfileToast(t('profileSavedMsg'));
     setTimeout(() => setProfileToast(''), 4000);
   };
@@ -132,6 +151,11 @@ export default function ProfilePage() {
           </h2>
         </div>
 
+        {profileError && (
+          <div className="p-2.5 rounded-md bg-red-50 border border-red-200 text-xs text-red-700">
+            {profileError}
+          </div>
+        )}
         {profileToast && (
           <div className="p-2.5 rounded-md bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -211,9 +235,10 @@ export default function ProfilePage() {
         <div className="pt-2 flex justify-end">
           <button
             type="submit"
-            className="px-4 py-2 rounded-md bg-[#1857D6] hover:bg-[#0F2E7A] text-white text-xs font-medium transition"
+            disabled={savingProfile}
+            className="px-4 py-2 rounded-md bg-[#024950] hover:bg-[#003135] disabled:opacity-60 text-white text-xs font-medium transition"
           >
-            {t('saveProfile')}
+            {savingProfile ? 'Saving...' : t('saveProfile')}
           </button>
         </div>
       </form>

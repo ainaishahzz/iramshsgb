@@ -29,6 +29,7 @@ export interface DbUserProfile {
   extension_number: string | null;
   work_location: string;
   role: DbUserRole;
+  account_status?: 'Active' | 'Inactive';
   created_at: string;
   updated_at: string;
 }
@@ -207,6 +208,7 @@ export async function loadSupabaseIramsState(
     idMaps.userNumByUuid[u.id] = numId;
     return {
       User_ID: numId,
+      Staff_ID: u.staff_id,
       Name: u.full_name,
       Department: u.department || 'Hospital Sungai Buloh',
       Position_Grade: u.position || 'Staff',
@@ -215,6 +217,7 @@ export async function loadSupabaseIramsState(
       Work_Location: u.work_location || 'Hospital Sungai Buloh',
       Login_ID: u.email,
       Account_Type: mapDbRoleToAccountType(u.role),
+      Account_Status: u.account_status ?? 'Active',
       Created_At: u.created_at,
     };
   });

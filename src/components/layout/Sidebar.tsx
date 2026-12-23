@@ -61,7 +61,7 @@ const NAV_ITEMS: NavItem[] = [
     href: '/users',
     labelKey: 'navUsers',
     icon: Users,
-    roles: ['IT_STAFF'],
+    roles: ['IT_STAFF', 'CONTRACTOR'],
   },
   {
     href: '/profile',

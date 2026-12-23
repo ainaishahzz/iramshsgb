@@ -110,15 +110,30 @@ interface AddAssetInput {
   contractCoverageStatus: ContractCoverageStatus;
 }
 
-interface AddUserInput {
-  name: string;
+interface RegisterUserApiInput {
+  full_name: string;
+  email: string;
+  password: string;
+  staff_id?: string;
   department: string;
-  positionGrade: string;
-  contactNumber: string;
-  extensionNumber: string;
-  workLocation: string;
-  loginId: string;
-  accountType: AccountType;
+  position: string;
+  phone_number: string;
+  extension_number?: string;
+  work_location: string;
+  role: 'Hospital Staff' | 'IT Staff' | 'IT Contractor';
+  account_status: 'Active' | 'Inactive';
+}
+
+interface UpdateUserApiInput {
+  full_name: string;
+  staff_id?: string;
+  department: string;
+  position: string;
+  phone_number: string;
+  extension_number?: string;
+  work_location: string;
+  role: 'Hospital Staff' | 'IT Staff' | 'IT Contractor';
+  account_status: 'Active' | 'Inactive';
 }
 
 interface PrototypeContextValue {
@@ -139,8 +154,12 @@ interface PrototypeContextValue {
   markNotificationRead: (monitoringId: number) => void;
   markAllNotificationsRead: () => void;
   addAsset: (input: AddAssetInput) => Asset;
-  addUser: (input: AddUserInput) => User;
-  updateUserProfile: (input: UpdateProfileInput) => void;
+  registerUser: (input: RegisterUserApiInput) => Promise<{ error: string | null }>;
+  updateUserRecord: (
+    numUserId: number,
+    input: UpdateUserApiInput
+  ) => Promise<{ error: string | null }>;
+  updateUserProfile: (input: UpdateProfileInput) => Promise<{ error: string | null }>;
   resetDemoData: () => void;
 }
 
@@ -697,60 +716,81 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     return newAsset;
   };
 
-  const addUser = (input: AddUserInput): User => {
-    const nextId = (state.users.reduce((m, u) => Math.max(m, u.User_ID), 0) || 0) + 1;
-    const newUser: User = {
-      User_ID: nextId,
-      Name: input.name.trim(),
-      Department: input.department.trim(),
-      Position_Grade: input.positionGrade.trim(),
-      Contact_Number: input.contactNumber.trim(),
-      Extension_Number: input.extensionNumber.trim() || null,
-      Work_Location: input.workLocation.trim(),
-      Login_ID: input.loginId.trim(),
-      Account_Type: input.accountType,
-      Created_At: new Date().toISOString(),
-    };
-    setState((prev) => ({ ...prev, users: [...prev.users, newUser] }));
-    return newUser;
+  const registerUser = async (input: RegisterUserApiInput): Promise<{ error: string | null }> => {
+    try {
+      const res = await fetch('/api/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        return { error: json.error || 'Failed to register user.' };
+      }
+      if (supabaseAuthId) {
+        await refreshFromSupabase(supabaseAuthId);
+      }
+      return { error: null };
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : 'Network error registering user.' };
+    }
   };
 
-  const updateUserProfile = (input: UpdateProfileInput) => {
-    if (!currentUser) return;
-    setState((prev) => ({
-      ...prev,
-      users: prev.users.map((u) =>
-        u.User_ID === currentUser.User_ID
-          ? {
-              ...u,
-              Name: input.name.trim(),
-              Department: input.department.trim(),
-              Position_Grade: input.positionGrade.trim(),
-              Contact_Number: input.contactNumber.trim(),
-              Extension_Number: input.extensionNumber.trim() || null,
-              Work_Location: input.workLocation.trim(),
-            }
-          : u
-      ),
-    }));
-
-    if (supabaseAuthId) {
-      void (async () => {
-        const { error } = await updateMySupabaseProfile(supabaseAuthId, {
-          full_name: input.name.trim(),
-          department: input.department.trim(),
-          position: input.positionGrade.trim(),
-          phone_number: input.contactNumber.trim(),
-          extension_number: input.extensionNumber.trim() || null,
-          work_location: input.workLocation.trim(),
-        });
-        if (error) {
-          setLastError(error.message);
-          return;
-        }
-        await refreshFromSupabase(supabaseAuthId);
-      })();
+  const updateUserRecord = async (
+    numUserId: number,
+    input: UpdateUserApiInput
+  ): Promise<{ error: string | null }> => {
+    const targetUuid = supabaseIdMaps?.userUuidByNum[numUserId];
+    if (!targetUuid) {
+      return { error: 'User record UUID not found.' };
     }
+
+    try {
+      const res = await fetch(`/api/users/${targetUuid}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        return { error: json.error || 'Failed to update user record.' };
+      }
+      if (supabaseAuthId) {
+        await refreshFromSupabase(supabaseAuthId);
+      }
+      return { error: null };
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : 'Network error updating user.' };
+    }
+  };
+
+  const updateUserProfile = async (
+    input: UpdateProfileInput
+  ): Promise<{ error: string | null }> => {
+    if (!currentUser || !supabaseAuthId) {
+      return { error: 'You must be signed in to update your profile.' };
+    }
+
+    const { error } = await updateMySupabaseProfile(supabaseAuthId, {
+      full_name: input.name.trim(),
+      department: input.department.trim(),
+      position: input.positionGrade.trim(),
+      phone_number: input.contactNumber.trim(),
+      extension_number: input.extensionNumber.trim() || null,
+      work_location: input.workLocation.trim(),
+    });
+
+    if (error) {
+      setLastError(error.message);
+      return { error: error.message };
+    }
+
+    await refreshFromSupabase(
+      supabaseAuthId,
+      currentUser.Login_ID,
+      input.name.trim()
+    );
+    return { error: null };
   };
 
   const resetDemoData = () => {
@@ -777,7 +817,8 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
         markNotificationRead,
         markAllNotificationsRead,
         addAsset,
-        addUser,
+        registerUser,
+        updateUserRecord,
         updateUserProfile,
         resetDemoData,
       }}
