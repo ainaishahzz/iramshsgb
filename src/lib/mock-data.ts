@@ -299,7 +299,7 @@ export const INITIAL_PROTOTYPE_STATE: IramsPrototypeState = {
       Status: 'Open',
       Updated_By: 1,
       Updated_Date: hoursAgo(3),
-      Update_Details: 'Aduan baru dihantar melalui Borang Aduan IT digital (HSgB-IT-FORM-006).',
+      Update_Details: 'Aduan baru dihantar melalui Borang Aduan IT digital.',
     },
     {
       Progress_ID: 2,

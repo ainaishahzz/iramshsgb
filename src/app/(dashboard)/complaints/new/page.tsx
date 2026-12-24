@@ -75,9 +75,6 @@ export default function NewComplaintPage() {
           <ArrowLeft className="w-3.5 h-3.5" />
           {t('back')}
         </Link>
-        <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#E0F2FF] text-[#0F2E7A] border border-[#93C5FD]/60">
-          {t('formRef')}
-        </span>
       </div>
 
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">

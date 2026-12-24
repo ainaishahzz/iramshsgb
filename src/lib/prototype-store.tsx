@@ -347,7 +347,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       complaint_id: inserted.complaints_id,
       updated_by: user.id,
       status: 'Open',
-      progress_description: 'Aduan baru dihantar melalui Borang Aduan IT digital (HSgB-IT-FORM-006).',
+      progress_description: 'Aduan baru dihantar melalui Borang Aduan IT digital.',
     });
 
     if (progressErr) {

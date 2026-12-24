@@ -696,7 +696,6 @@ export default function HomePage() {
         <div className="border-t border-white/10 py-4 px-6">
           <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-[#AFDDE5]/75">
             <span>{t('footerCopyright')}</span>
-            <span className="font-mono text-[#AFDDE5]/50">{t('formRef')}</span>
           </div>
         </div>
       </footer>

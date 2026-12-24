@@ -114,19 +114,11 @@ function LoginFormContent() {
         </div>
 
         <div className="relative z-10 space-y-4 border-t border-[#024950] pt-6 text-xs">
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <div className="text-[#AFDDE5]/60 uppercase tracking-wider text-[10px]">
-                Form Reference
-              </div>
-              <div className="font-mono text-white mt-1">{t('formRef')}</div>
+          <div>
+            <div className="text-[#AFDDE5]/60 uppercase tracking-wider text-[10px]">
+              Helpdesk Service
             </div>
-            <div>
-              <div className="text-[#AFDDE5]/60 uppercase tracking-wider text-[10px]">
-                Helpdesk Service
-              </div>
-              <div className="text-white mt-1">24 Hours</div>
-            </div>
+            <div className="text-white mt-1">24 Hours</div>
           </div>
           <div className="text-[11px] text-[#AFDDE5]/70">
             {t('itDept')} • {t('hospitalName')}
