@@ -209,9 +209,16 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
-    }).catch(() => {
-      // Non-blocking notification
-    });
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          console.warn('[IRAMS Email Notification]', res.status, body.error || 'Email not sent');
+        }
+      })
+      .catch((err) => {
+        console.warn('[IRAMS Email Notification]', err);
+      });
   };
 
   useEffect(() => {
@@ -551,6 +558,22 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     }
 
     await refreshFromSupabase(supabaseAuthId);
+
+    const updatedComplaint = state.complaints.find((c) => c.Complaint_ID === complaintId);
+    const complainant = updatedComplaint
+      ? state.users.find((u) => u.User_ID === updatedComplaint.User_ID)
+      : null;
+    if (complainant?.Login_ID && updatedComplaint) {
+      triggerEmailNotification({
+        to: complainant.Login_ID,
+        subject: `[IRAMS] Status Update (${status}): ${updatedComplaint.Reference_No}`,
+        heading: `Complaint Status Updated to ${status}`,
+        referenceNo: updatedComplaint.Reference_No,
+        statusLabel: status,
+        summary: note,
+      });
+    }
+
     return { error: null };
   };
 
