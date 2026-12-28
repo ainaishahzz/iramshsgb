@@ -196,6 +196,24 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const triggerEmailNotification = (payload: {
+    to: string;
+    subject: string;
+    heading: string;
+    referenceNo: string;
+    statusLabel: string;
+    summary: string;
+  }) => {
+    if (!payload.to || !payload.to.includes('@')) return;
+    void fetch('/api/notifications/email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).catch(() => {
+      // Non-blocking notification
+    });
+  };
+
   useEffect(() => {
     let subscription: { unsubscribe: () => void } | null = null;
 
@@ -387,6 +405,17 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
+    if (user.email) {
+      triggerEmailNotification({
+        to: user.email,
+        subject: `[IRAMS] Complaint Submitted: ${createdComplaint.Reference_No}`,
+        heading: 'IT Complaint Received',
+        referenceNo: createdComplaint.Reference_No,
+        statusLabel: 'Open',
+        summary: `Your IT complaint at ${input.complaintLocation.trim()} (${categoryName}) has been registered.`,
+      });
+    }
+
     return { complaint: createdComplaint, error: null };
   };
 
@@ -467,6 +496,19 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     }
 
     await refreshFromSupabase(supabaseAuthId);
+
+    const assignedComplaint = state.complaints.find((c) => c.Complaint_ID === input.complaintId);
+    if (assignee?.Login_ID && assignedComplaint) {
+      triggerEmailNotification({
+        to: assignee.Login_ID,
+        subject: `[IRAMS] Ticket Assigned: ${assignedComplaint.Reference_No}`,
+        heading: `Complaint Assigned (${input.supportLevel})`,
+        referenceNo: assignedComplaint.Reference_No,
+        statusLabel: targetStatus,
+        summary: actionLabel,
+      });
+    }
+
     return { error: null };
   };
 
@@ -563,6 +605,22 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     }
 
     await refreshFromSupabase(supabaseAuthId);
+
+    const resolvedComplaint = state.complaints.find((c) => c.Complaint_ID === input.complaintId);
+    const complainant = resolvedComplaint
+      ? state.users.find((u) => u.User_ID === resolvedComplaint.User_ID)
+      : null;
+    if (complainant?.Login_ID && resolvedComplaint) {
+      triggerEmailNotification({
+        to: complainant.Login_ID,
+        subject: `[IRAMS] Complaint Resolved: ${resolvedComplaint.Reference_No}`,
+        heading: 'IT Complaint Completed — Verification Required',
+        referenceNo: resolvedComplaint.Reference_No,
+        statusLabel: 'Completed',
+        summary: `Resolution: ${input.resolutionDetails.trim()}. Please log in to confirm resolution.`,
+      });
+    }
+
     return { error: null };
   };
 
