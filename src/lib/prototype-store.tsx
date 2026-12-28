@@ -17,6 +17,7 @@ import {
   User,
 } from '@/types/irams';
 import { createClient } from '@/lib/supabase/client';
+import { SLA_PRESETS } from '@/lib/sla';
 import {
   loadSupabaseIramsState,
   SupabaseIdMaps,
@@ -83,6 +84,7 @@ interface AllocateComplaintInput {
   remarks: string;
   escalationReason?: string;
   newStatus?: ComplaintStatus;
+  slaPresetIndex?: number;
 }
 
 interface ResolveComplaintInput {
@@ -147,13 +149,23 @@ interface PrototypeContextValue {
   submitComplaint: (
     input: SubmitComplaintInput
   ) => Promise<{ complaint: Complaint | null; error: string | null }>;
-  allocateComplaint: (input: AllocateComplaintInput) => void;
-  updateComplaintStatus: (complaintId: number, status: ComplaintStatus, details: string) => void;
-  resolveComplaint: (input: ResolveComplaintInput) => void;
-  submitFeedback: (input: SubmitFeedbackInput) => void;
+  allocateComplaint: (input: AllocateComplaintInput) => Promise<{ error: string | null }>;
+  updateComplaintStatus: (
+    complaintId: number,
+    status: ComplaintStatus,
+    details: string
+  ) => Promise<{ error: string | null }>;
+  resolveComplaint: (input: ResolveComplaintInput) => Promise<{ error: string | null }>;
+  submitFeedback: (input: SubmitFeedbackInput) => Promise<{ error: string | null }>;
   markNotificationRead: (monitoringId: number) => void;
   markAllNotificationsRead: () => void;
-  addAsset: (input: AddAssetInput) => Asset;
+  addAsset: (input: AddAssetInput) => Promise<{ asset: Asset | null; error: string | null }>;
+  updateAsset: (assetId: number, input: AddAssetInput) => Promise<{ error: string | null }>;
+  saveReportRecord: (input: {
+    reportType: string;
+    periodStart: string;
+    periodEnd: string;
+  }) => Promise<{ error: string | null }>;
   registerUser: (input: RegisterUserApiInput) => Promise<{ error: string | null }>;
   updateUserRecord: (
     numUserId: number,
@@ -378,9 +390,18 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     return { complaint: createdComplaint, error: null };
   };
 
-  const allocateComplaint = (input: AllocateComplaintInput) => {
-    const actorId = currentUser?.User_ID ?? 1;
-    const nowIso = new Date().toISOString();
+  const allocateComplaint = async (
+    input: AllocateComplaintInput
+  ): Promise<{ error: string | null }> => {
+    if (!supabaseAuthId || !supabaseIdMaps) {
+      return { error: 'You must be signed in to assign complaints.' };
+    }
+    const complaintUuid = supabaseIdMaps.complaintUuidByNum[input.complaintId];
+    const assigneeUuid = supabaseIdMaps.userUuidByNum[input.allocatedPersonnelId];
+    if (!complaintUuid || !assigneeUuid) {
+      return { error: 'Complaint or assignee record not found.' };
+    }
+
     const assignee = state.users.find((u) => u.User_ID === input.allocatedPersonnelId);
     const targetStatus: ComplaintStatus =
       input.newStatus ??
@@ -392,269 +413,194 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
         : `Ditugaskan kepada ${assignee?.Name ?? 'Petugas'} (${input.supportLevel} — ${input.allocatedTeam}). ${input.remarks}`
     ).trim();
 
-    setState((prev) => {
-      const nextAllocId =
-        (prev.allocations.reduce((m, a) => Math.max(m, a.Allocation_ID), 0) || 0) + 1;
-      const nextProgId =
-        (prev.progress.reduce((m, p) => Math.max(m, p.Progress_ID), 0) || 0) + 1;
+    const preset =
+      input.slaPresetIndex !== undefined ? SLA_PRESETS[input.slaPresetIndex] : undefined;
+    const deadlineIso = preset
+      ? new Date(Date.now() + preset.resolutionTargetMinutes * 60000).toISOString()
+      : null;
 
-      const newAlloc: ComplaintAllocation = {
-        Allocation_ID: nextAllocId,
-        Complaint_ID: input.complaintId,
-        Allocated_Personnel_ID: input.allocatedPersonnelId,
-        Allocated_Team: input.allocatedTeam,
-        Support_Level: input.supportLevel,
-        Allocation_Date: nowIso,
-        Allocation_Remarks: input.remarks || null,
-        Escalation_Reason: input.escalationReason || null,
-      };
-
-      const newProg: ComplaintProgress = {
-        Progress_ID: nextProgId,
-        Complaint_ID: input.complaintId,
-        Status: targetStatus,
-        Updated_By: actorId,
-        Updated_Date: nowIso,
-        Update_Details: actionLabel,
-      };
-
-      return {
-        ...prev,
-        complaints: prev.complaints.map((c) =>
-          c.Complaint_ID === input.complaintId ? { ...c, Current_Status: targetStatus } : c
-        ),
-        allocations: [...prev.allocations, newAlloc],
-        progress: [...prev.progress, newProg],
-      };
+    const supabase = createClient();
+    const { error: mgmtErr } = await supabase.from('complaint_management').insert({
+      complaint_id: complaintUuid,
+      assigned_to: assigneeUuid,
+      assigned_by: supabaseAuthId,
+      support_level: input.supportLevel,
+      remarks: input.remarks || null,
+      escalation_reason: input.escalationReason || null,
+      sla_category: preset?.slaCategory ?? null,
+      severity_level: preset?.severityLevel ?? null,
+      response_time_target: preset?.responseTargetMinutes ?? null,
+      resolution_time_target: preset?.resolutionTargetMinutes ?? null,
+      deadline: deadlineIso,
     });
 
-    if (supabaseAuthId && supabaseIdMaps) {
-      const complaintUuid = supabaseIdMaps.complaintUuidByNum[input.complaintId];
-      const assigneeUuid = supabaseIdMaps.userUuidByNum[input.allocatedPersonnelId];
-      if (complaintUuid && assigneeUuid) {
-        const supabase = createClient();
-        void (async () => {
-          const { error: mgmtErr } = await supabase.from('complaint_management').insert({
-            complaint_id: complaintUuid,
-            assigned_to: assigneeUuid,
-            assigned_by: supabaseAuthId,
-            support_level: input.supportLevel,
-            remarks: input.remarks || null,
-            escalation_reason: input.escalationReason || null,
-          });
-          if (mgmtErr) {
-            setLastError(mgmtErr.message);
-            return;
-          }
-          await supabase
-            .from('complaints')
-            .update({ status: targetStatus })
-            .eq('complaints_id', complaintUuid);
-          await supabase.from('complaint_progress').insert({
-            complaint_id: complaintUuid,
-            updated_by: supabaseAuthId,
-            status: targetStatus,
-            progress_description: actionLabel,
-          });
-          await refreshFromSupabase(supabaseAuthId);
-        })();
-      }
+    if (mgmtErr) {
+      setLastError(mgmtErr.message);
+      return { error: mgmtErr.message };
     }
+
+    const complaintPatch: { status: ComplaintStatus; priority?: string } = { status: targetStatus };
+    if (preset?.severityLevel) {
+      complaintPatch.priority = preset.severityLevel;
+    }
+
+    const { error: compErr } = await supabase
+      .from('complaints')
+      .update(complaintPatch)
+      .eq('complaints_id', complaintUuid);
+
+    if (compErr) {
+      setLastError(compErr.message);
+      return { error: compErr.message };
+    }
+
+    const { error: progErr } = await supabase.from('complaint_progress').insert({
+      complaint_id: complaintUuid,
+      updated_by: supabaseAuthId,
+      status: targetStatus,
+      progress_description: actionLabel,
+    });
+
+    if (progErr) {
+      setLastError(progErr.message);
+      return { error: progErr.message };
+    }
+
+    await refreshFromSupabase(supabaseAuthId);
+    return { error: null };
   };
 
-  const updateComplaintStatus = (complaintId: number, status: ComplaintStatus, details: string) => {
-    const actorId = currentUser?.User_ID ?? 1;
-    const nowIso = new Date().toISOString();
+  const updateComplaintStatus = async (
+    complaintId: number,
+    status: ComplaintStatus,
+    details: string
+  ): Promise<{ error: string | null }> => {
+    if (!supabaseAuthId || !supabaseIdMaps) {
+      return { error: 'You must be signed in to update status.' };
+    }
+    const complaintUuid = supabaseIdMaps.complaintUuidByNum[complaintId];
+    if (!complaintUuid) {
+      return { error: 'Complaint record not found.' };
+    }
+
     const note = details.trim() || `Status dikemaskini kepada ${status}.`;
+    const supabase = createClient();
 
-    setState((prev) => {
-      const nextProgId =
-        (prev.progress.reduce((m, p) => Math.max(m, p.Progress_ID), 0) || 0) + 1;
-      const newProg: ComplaintProgress = {
-        Progress_ID: nextProgId,
-        Complaint_ID: complaintId,
-        Status: status,
-        Updated_By: actorId,
-        Updated_Date: nowIso,
-        Update_Details: note,
-      };
+    const { error } = await supabase
+      .from('complaints')
+      .update({ status })
+      .eq('complaints_id', complaintUuid);
 
-      return {
-        ...prev,
-        complaints: prev.complaints.map((c) =>
-          c.Complaint_ID === complaintId ? { ...c, Current_Status: status } : c
-        ),
-        progress: [...prev.progress, newProg],
-      };
+    if (error) {
+      setLastError(error.message);
+      return { error: error.message };
+    }
+
+    const { error: progErr } = await supabase.from('complaint_progress').insert({
+      complaint_id: complaintUuid,
+      updated_by: supabaseAuthId,
+      status,
+      progress_description: note,
     });
 
-    if (supabaseAuthId && supabaseIdMaps) {
-      const complaintUuid = supabaseIdMaps.complaintUuidByNum[complaintId];
-      if (complaintUuid) {
-        const supabase = createClient();
-        void (async () => {
-          const { error } = await supabase
-            .from('complaints')
-            .update({ status })
-            .eq('complaints_id', complaintUuid);
-          if (error) {
-            setLastError(error.message);
-            return;
-          }
-          await supabase.from('complaint_progress').insert({
-            complaint_id: complaintUuid,
-            updated_by: supabaseAuthId,
-            status,
-            progress_description: note,
-          });
-          await refreshFromSupabase(supabaseAuthId);
-        })();
-      }
+    if (progErr) {
+      setLastError(progErr.message);
+      return { error: progErr.message };
     }
+
+    await refreshFromSupabase(supabaseAuthId);
+    return { error: null };
   };
 
-  const resolveComplaint = (input: ResolveComplaintInput) => {
-    const actorId = currentUser?.User_ID ?? 1;
-    const nowIso = new Date().toISOString();
+  const resolveComplaint = async (
+    input: ResolveComplaintInput
+  ): Promise<{ error: string | null }> => {
+    if (!supabaseAuthId || !supabaseIdMaps) {
+      return { error: 'You must be signed in to record resolution.' };
+    }
+    const complaintUuid = supabaseIdMaps.complaintUuidByNum[input.complaintId];
+    if (!complaintUuid) {
+      return { error: 'Complaint record not found.' };
+    }
+
     const note = `Resolusi direkodkan: ${input.resolutionDetails.trim()}. Menunggu pengesahan pengadu.`;
+    const supabase = createClient();
 
-    setState((prev) => {
-      const nextResId =
-        (prev.resolutions.reduce((m, r) => Math.max(m, r.Resolution_ID), 0) || 0) + 1;
-      const nextProgId =
-        (prev.progress.reduce((m, p) => Math.max(m, p.Progress_ID), 0) || 0) + 1;
-
-      const newRes: ComplaintResolution = {
-        Resolution_ID: nextResId,
-        Complaint_ID: input.complaintId,
-        Troubleshooting_Actions: input.troubleshootingActions.trim(),
-        Troubleshooting_Method: input.troubleshootingMethod.trim(),
-        Resolution_Details: input.resolutionDetails.trim(),
-        Resolved_By: actorId,
-        Completion_Date: nowIso.slice(0, 10),
-        Completion_Time: nowIso.slice(11, 19),
-        Remarks: input.remarks.trim() || null,
-        Equipment_Replacement_Details: input.equipmentReplacementDetails.trim() || null,
-        Record_Date: nowIso,
-      };
-
-      const newProg: ComplaintProgress = {
-        Progress_ID: nextProgId,
-        Complaint_ID: input.complaintId,
-        Status: 'Completed',
-        Updated_By: actorId,
-        Updated_Date: nowIso,
-        Update_Details: note,
-      };
-
-      return {
-        ...prev,
-        complaints: prev.complaints.map((c) =>
-          c.Complaint_ID === input.complaintId ? { ...c, Current_Status: 'Completed' } : c
-        ),
-        resolutions: [...prev.resolutions, newRes],
-        progress: [...prev.progress, newProg],
-      };
+    const { error: resErr } = await supabase.from('complaint_resolution_history').insert({
+      complaint_id: complaintUuid,
+      resolved_by: supabaseAuthId,
+      troubleshooting_actions: input.troubleshootingActions.trim(),
+      troubleshooting_method: input.troubleshootingMethod.trim(),
+      resolution_description: input.resolutionDetails.trim(),
+      equipment_replacement_details: input.equipmentReplacementDetails.trim() || null,
     });
 
-    if (supabaseAuthId && supabaseIdMaps) {
-      const complaintUuid = supabaseIdMaps.complaintUuidByNum[input.complaintId];
-      if (complaintUuid) {
-        const supabase = createClient();
-        void (async () => {
-          const { error: resErr } = await supabase.from('complaint_resolution_history').insert({
-            complaint_id: complaintUuid,
-            resolved_by: supabaseAuthId,
-            troubleshooting_actions: input.troubleshootingActions.trim(),
-            troubleshooting_method: input.troubleshootingMethod.trim(),
-            resolution_description: input.resolutionDetails.trim(),
-            equipment_replacement_details: input.equipmentReplacementDetails.trim() || null,
-          });
-          if (resErr) {
-            setLastError(resErr.message);
-            return;
-          }
-          await supabase
-            .from('complaints')
-            .update({ status: 'Completed' })
-            .eq('complaints_id', complaintUuid);
-          await supabase.from('complaint_progress').insert({
-            complaint_id: complaintUuid,
-            updated_by: supabaseAuthId,
-            status: 'Completed',
-            progress_description: note,
-          });
-          await refreshFromSupabase(supabaseAuthId);
-        })();
-      }
+    if (resErr) {
+      setLastError(resErr.message);
+      return { error: resErr.message };
     }
+
+    const { error: compErr } = await supabase
+      .from('complaints')
+      .update({ status: 'Completed' })
+      .eq('complaints_id', complaintUuid);
+
+    if (compErr) {
+      setLastError(compErr.message);
+      return { error: compErr.message };
+    }
+
+    const { error: progErr } = await supabase.from('complaint_progress').insert({
+      complaint_id: complaintUuid,
+      updated_by: supabaseAuthId,
+      status: 'Completed',
+      progress_description: note,
+    });
+
+    if (progErr) {
+      setLastError(progErr.message);
+      return { error: progErr.message };
+    }
+
+    await refreshFromSupabase(supabaseAuthId);
+    return { error: null };
   };
 
-  const submitFeedback = (input: SubmitFeedbackInput) => {
-    const actorId = currentUser?.User_ID ?? 1;
-    const nowIso = new Date().toISOString();
+  const submitFeedback = async (
+    input: SubmitFeedbackInput
+  ): Promise<{ error: string | null }> => {
+    if (!supabaseAuthId || !supabaseIdMaps) {
+      return { error: 'You must be signed in to submit feedback.' };
+    }
+    const complaintUuid = supabaseIdMaps.complaintUuidByNum[input.complaintId];
+    if (!complaintUuid) {
+      return { error: 'Complaint record not found.' };
+    }
+
     const nextStatus: ComplaintStatus = input.isResolvedConfirmed ? 'Closed' : 'In Progress';
+    const supabase = createClient();
 
-    setState((prev) => {
-      const nextFbId = (prev.feedback.reduce((m, f) => Math.max(m, f.Feedback_ID), 0) || 0) + 1;
-      const nextProgId =
-        (prev.progress.reduce((m, p) => Math.max(m, p.Progress_ID), 0) || 0) + 1;
-
-      const newFb: ComplaintFeedback = {
-        Feedback_ID: nextFbId,
-        Complaint_ID: input.complaintId,
-        User_ID: actorId,
-        Is_Resolved_Confirmed: input.isResolvedConfirmed,
-        Feedback_Details: input.feedbackDetails.trim(),
-        Feedback_Date: nowIso,
-      };
-
-      const newProg: ComplaintProgress = {
-        Progress_ID: nextProgId,
-        Complaint_ID: input.complaintId,
-        Status: nextStatus,
-        Updated_By: actorId,
-        Updated_Date: nowIso,
-        Update_Details: input.isResolvedConfirmed
-          ? `Pengadu mengesahkan isu selesai: "${input.feedbackDetails.trim()}"`
-          : `Pengadu memaklumkan isu masih berulang: "${input.feedbackDetails.trim()}"`,
-      };
-
-      return {
-        ...prev,
-        complaints: prev.complaints.map((c) =>
-          c.Complaint_ID === input.complaintId ? { ...c, Current_Status: nextStatus } : c
-        ),
-        feedback: [...prev.feedback, newFb],
-        progress: [...prev.progress, newProg],
-      };
+    const { error: fbErr } = await supabase.from('complaint_feedback').insert({
+      complaint_id: complaintUuid,
+      user_id: supabaseAuthId,
+      is_resolved_confirmed: input.isResolvedConfirmed,
+      feedback_details: input.feedbackDetails.trim(),
     });
 
-    if (supabaseAuthId && supabaseIdMaps) {
-      const complaintUuid = supabaseIdMaps.complaintUuidByNum[input.complaintId];
-      if (complaintUuid) {
-        const supabase = createClient();
-        void (async () => {
-          const { error: fbErr } = await supabase.from('complaint_feedback').insert({
-            complaint_id: complaintUuid,
-            user_id: supabaseAuthId,
-            is_resolved_confirmed: input.isResolvedConfirmed,
-            feedback_details: input.feedbackDetails.trim(),
-          });
-          if (fbErr) {
-            setLastError(fbErr.message);
-            return;
-          }
-          if (currentUser?.Account_Type === 'IT_STAFF') {
-            await supabase
-              .from('complaints')
-              .update({ status: nextStatus })
-              .eq('complaints_id', complaintUuid);
-          }
-          await refreshFromSupabase(supabaseAuthId);
-        })();
-      }
+    if (fbErr) {
+      setLastError(fbErr.message);
+      return { error: fbErr.message };
     }
+
+    if (currentUser?.Account_Type === 'IT_STAFF') {
+      await supabase
+        .from('complaints')
+        .update({ status: nextStatus })
+        .eq('complaints_id', complaintUuid);
+    }
+
+    await refreshFromSupabase(supabaseAuthId);
+    return { error: null };
   };
 
   const markNotificationRead = (monitoringId: number) => {
@@ -678,42 +624,105 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  const addAsset = (input: AddAssetInput): Asset => {
-    const nextId = (state.assets.reduce((m, a) => Math.max(m, a.Asset_ID), 0) || 0) + 1;
-    const newAsset: Asset = {
-      Asset_ID: nextId,
-      Asset_Type: input.assetType.trim(),
-      Serial_Number: input.serialNumber.trim(),
-      Asset_Code: input.assetCode.trim(),
-      Asset_Location: input.assetLocation.trim(),
-      Device_ID: input.deviceId.trim() || null,
-      IP_Address: input.ipAddress.trim() || null,
-      Contract_Coverage_Status: input.contractCoverageStatus,
-    };
-    setState((prev) => ({ ...prev, assets: [newAsset, ...prev.assets] }));
+  const addAsset = async (
+    input: AddAssetInput
+  ): Promise<{ asset: Asset | null; error: string | null }> => {
+    if (!supabaseAuthId) {
+      return { asset: null, error: 'You must be signed in to register assets.' };
+    }
+    const supabase = createClient();
+    const { data, error } = await supabase
+      .from('assets')
+      .insert({
+        asset_name: input.assetType.trim(),
+        asset_serial_number: input.serialNumber.trim(),
+        asset_code: input.assetCode.trim(),
+        asset_category: input.assetType.trim(),
+        location: input.assetLocation.trim(),
+        device_id: input.deviceId.trim() || null,
+        ip_address: input.ipAddress.trim() || null,
+        asset_status: input.contractCoverageStatus,
+      })
+      .select()
+      .single();
 
-    if (supabaseAuthId) {
-      const supabase = createClient();
-      void (async () => {
-        const { error } = await supabase.from('assets').insert({
-          asset_name: input.assetType.trim(),
-          asset_serial_number: input.serialNumber.trim(),
-          asset_code: input.assetCode.trim(),
-          asset_category: input.assetType.trim(),
-          location: input.assetLocation.trim(),
-          device_id: input.deviceId.trim() || null,
-          ip_address: input.ipAddress.trim() || null,
-          asset_status: input.contractCoverageStatus,
-        });
-        if (error) {
-          setLastError(error.message);
-          return;
-        }
-        await refreshFromSupabase(supabaseAuthId);
-      })();
+    if (error || !data) {
+      setLastError(error?.message || 'Failed to register asset.');
+      return { asset: null, error: error?.message || 'Failed to register asset.' };
     }
 
-    return newAsset;
+    await refreshFromSupabase(supabaseAuthId);
+    return {
+      asset: {
+        Asset_ID: state.assets.length + 1,
+        Asset_Type: input.assetType.trim(),
+        Serial_Number: input.serialNumber.trim(),
+        Asset_Code: input.assetCode.trim(),
+        Asset_Location: input.assetLocation.trim(),
+        Device_ID: input.deviceId.trim() || null,
+        IP_Address: input.ipAddress.trim() || null,
+        Contract_Coverage_Status: input.contractCoverageStatus,
+      },
+      error: null,
+    };
+  };
+
+  const updateAsset = async (
+    assetId: number,
+    input: AddAssetInput
+  ): Promise<{ error: string | null }> => {
+    if (!supabaseAuthId || !supabaseIdMaps) {
+      return { error: 'You must be signed in to update assets.' };
+    }
+    const assetUuid = supabaseIdMaps.assetUuidByNum[assetId];
+    if (!assetUuid) {
+      return { error: 'Asset record not found.' };
+    }
+    const supabase = createClient();
+    const { error } = await supabase
+      .from('assets')
+      .update({
+        asset_name: input.assetType.trim(),
+        asset_serial_number: input.serialNumber.trim(),
+        asset_code: input.assetCode.trim(),
+        asset_category: input.assetType.trim(),
+        location: input.assetLocation.trim(),
+        device_id: input.deviceId.trim() || null,
+        ip_address: input.ipAddress.trim() || null,
+        asset_status: input.contractCoverageStatus,
+      })
+      .eq('id', assetUuid);
+
+    if (error) {
+      setLastError(error.message);
+      return { error: error.message };
+    }
+
+    await refreshFromSupabase(supabaseAuthId);
+    return { error: null };
+  };
+
+  const saveReportRecord = async (input: {
+    reportType: string;
+    periodStart: string;
+    periodEnd: string;
+  }): Promise<{ error: string | null }> => {
+    if (!supabaseAuthId) {
+      return { error: 'You must be signed in to save report records.' };
+    }
+    const supabase = createClient();
+    const { error } = await supabase.from('reports').insert({
+      generated_by: supabaseAuthId,
+      report_type: input.reportType,
+      report_period_start: input.periodStart,
+      report_period_end: input.periodEnd,
+    });
+
+    if (error) {
+      setLastError(error.message);
+      return { error: error.message };
+    }
+    return { error: null };
   };
 
   const registerUser = async (input: RegisterUserApiInput): Promise<{ error: string | null }> => {
@@ -817,6 +826,8 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
         markNotificationRead,
         markAllNotificationsRead,
         addAsset,
+        updateAsset,
+        saveReportRecord,
         registerUser,
         updateUserRecord,
         updateUserProfile,

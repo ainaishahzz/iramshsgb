@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation';
 import { ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { usePrototype } from '@/lib/prototype-store';
 import { useLanguage } from '@/lib/i18n';
-import { computeEffectiveSlaStatus, formatDeadlineCountdown } from '@/lib/sla';
+import { computeEffectiveSlaStatus, formatDeadlineCountdown, SLA_PRESETS } from '@/lib/sla';
 import {
   ComplaintStatusBadge,
   ContractBadge,
@@ -33,6 +33,10 @@ export default function ComplaintDetailPage() {
   const [allocatedTeam, setAllocatedTeam] = useState('Level 1 Contractor Team');
   const [allocRemarks, setAllocRemarks] = useState('');
   const [escalationReason, setEscalationReason] = useState('');
+  const [slaPresetIndex, setSlaPresetIndex] = useState<number>(1);
+  const [actionError, setActionError] = useState('');
+  const [actionSuccess, setActionSuccess] = useState('');
+  const [busyAction, setBusyAction] = useState(false);
 
   const [nextStatus, setNextStatus] = useState<ComplaintStatus>('In Progress');
   const [statusNote, setStatusNote] = useState('');
@@ -85,30 +89,54 @@ export default function ComplaintDetailPage() {
   const isOwner = currentUser.User_ID === complaint.User_ID;
   const isFinalized = complaint.Current_Status === 'Closed' || complaint.Current_Status === 'Cancelled';
 
-  const handleAllocate = (e: React.FormEvent) => {
+  const handleAllocate = async (e: React.FormEvent) => {
     e.preventDefault();
-    allocateComplaint({
+    if (busyAction) return;
+    setBusyAction(true);
+    setActionError('');
+    setActionSuccess('');
+    const { error } = await allocateComplaint({
       complaintId: complaint.Complaint_ID,
       allocatedPersonnelId: assigneeId,
       allocatedTeam,
       supportLevel,
       remarks: allocRemarks,
       escalationReason: escalationReason.trim() || undefined,
+      slaPresetIndex,
     });
+    setBusyAction(false);
+    if (error) {
+      setActionError(error);
+      return;
+    }
     setAllocRemarks('');
     setEscalationReason('');
+    setActionSuccess('Assignment and SLA triage saved.');
   };
 
-  const handleStatusUpdate = (e: React.FormEvent) => {
+  const handleStatusUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateComplaintStatus(complaint.Complaint_ID, nextStatus, statusNote);
+    if (busyAction) return;
+    setBusyAction(true);
+    setActionError('');
+    setActionSuccess('');
+    const { error } = await updateComplaintStatus(complaint.Complaint_ID, nextStatus, statusNote);
+    setBusyAction(false);
+    if (error) {
+      setActionError(error);
+      return;
+    }
     setStatusNote('');
+    setActionSuccess('Complaint status updated.');
   };
 
-  const handleResolve = (e: React.FormEvent) => {
+  const handleResolve = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!troubleshootingActions.trim() || !resolutionDetails.trim()) return;
-    resolveComplaint({
+    if (busyAction || !troubleshootingActions.trim() || !resolutionDetails.trim()) return;
+    setBusyAction(true);
+    setActionError('');
+    setActionSuccess('');
+    const { error } = await resolveComplaint({
       complaintId: complaint.Complaint_ID,
       troubleshootingActions,
       troubleshootingMethod,
@@ -116,21 +144,36 @@ export default function ComplaintDetailPage() {
       remarks: resRemarks,
       equipmentReplacementDetails: equipmentReplacement,
     });
+    setBusyAction(false);
+    if (error) {
+      setActionError(error);
+      return;
+    }
     setTroubleshootingActions('');
     setResolutionDetails('');
     setResRemarks('');
     setEquipmentReplacement('');
+    setActionSuccess('Resolution record saved.');
   };
 
-  const handleFeedback = (e: React.FormEvent) => {
+  const handleFeedback = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!feedbackDetails.trim()) return;
-    submitFeedback({
+    if (busyAction || !feedbackDetails.trim()) return;
+    setBusyAction(true);
+    setActionError('');
+    setActionSuccess('');
+    const { error } = await submitFeedback({
       complaintId: complaint.Complaint_ID,
       isResolvedConfirmed,
       feedbackDetails,
     });
+    setBusyAction(false);
+    if (error) {
+      setActionError(error);
+      return;
+    }
     setFeedbackDetails('');
+    setActionSuccess('Feedback submitted.');
   };
 
   return (
@@ -191,6 +234,17 @@ export default function ComplaintDetailPage() {
           </div>
         )}
       </div>
+
+      {actionError && (
+        <div className="p-3 rounded-md bg-red-50 border border-red-200 text-xs text-red-700">
+          {actionError}
+        </div>
+      )}
+      {actionSuccess && (
+        <div className="p-3 rounded-md bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+          {actionSuccess}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left Main Column (8 cols) */}
@@ -514,9 +568,12 @@ export default function ComplaintDetailPage() {
                     onChange={(e) => setNextStatus(e.target.value as ComplaintStatus)}
                     className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md bg-white"
                   >
+                    <option value="Assigned to Contractor">Assigned to Contractor</option>
                     <option value="In Progress">In Progress</option>
                     <option value="In Monitoring">In Monitoring (KIV - 30 Days)</option>
-                    <option value="Assigned to Contractor">Assigned to Contractor</option>
+                    <option value="Completed">Completed</option>
+                    {isItStaff && <option value="Closed">Closed</option>}
+                    {isItStaff && <option value="Cancelled">Cancelled</option>}
                   </select>
                   <input
                     type="text"
@@ -567,6 +624,17 @@ export default function ComplaintDetailPage() {
                       className="w-full px-2 py-1.5 border border-slate-300 rounded-md"
                     />
                   </div>
+                  <select
+                    value={slaPresetIndex}
+                    onChange={(e) => setSlaPresetIndex(Number(e.target.value))}
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md bg-white"
+                  >
+                    {SLA_PRESETS.map((p, idx) => (
+                      <option key={`${p.slaCategory}-${p.severityLevel}`} value={idx}>
+                        {p.slaCategory} — {p.severityLevel}
+                      </option>
+                    ))}
+                  </select>
                   <input
                     type="text"
                     value={allocRemarks}

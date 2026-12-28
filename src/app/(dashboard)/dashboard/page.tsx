@@ -62,15 +62,17 @@ export default function DashboardPage() {
           .reverse()
       : [];
 
-    const handleDrawerFeedback = (e: React.FormEvent) => {
+    const handleDrawerFeedback = async (e: React.FormEvent) => {
       e.preventDefault();
       if (!drawerComplaint || !feedbackDetails.trim()) return;
-      submitFeedback({
+      const { error } = await submitFeedback({
         complaintId: drawerComplaint.Complaint_ID,
         isResolvedConfirmed,
         feedbackDetails,
       });
-      setFeedbackDetails('');
+      if (!error) {
+        setFeedbackDetails('');
+      }
     };
 
     return (
@@ -357,6 +359,8 @@ export default function DashboardPage() {
     { label: t('kpiOpen'), value: openCount, accent: 'text-[#EF4444]' },
     { label: t('kpiInProgress'), value: inProgressCount, accent: 'text-[#3B82F6]' },
     { label: t('kpiKiv'), value: kivCount, accent: 'text-[#A855F7]' },
+    { label: 'Completed', value: completedCount, accent: 'text-[#22C55E]' },
+    { label: 'Closed', value: closedCount, accent: 'text-[#6B7280]' },
     {
       label: t('kpiOverdue'),
       value: overdueComplaints.length,
@@ -418,7 +422,7 @@ export default function DashboardPage() {
       )}
 
       {/* Segmented Metric Strip */}
-      <div className="bg-white border border-slate-200 rounded-lg grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 divide-y md:divide-y-0 md:divide-x divide-slate-200">
+      <div className="bg-white border border-slate-200 rounded-lg grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
         {kpiStrip.map((item) => (
           <div key={item.label} className="px-4 py-3.5">
             <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
@@ -533,6 +537,23 @@ export default function DashboardPage() {
                       {item.count}{' '}
                       <span className="text-slate-400 font-normal">({pct}%)</span>
                     </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-lg p-4">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-3">
+              Category Summary
+            </h2>
+            <div className="space-y-2 text-xs">
+              {state.categories.map((cat) => {
+                const count = visibleComplaints.filter((c) => c.Category_ID === cat.Category_ID).length;
+                return (
+                  <div key={cat.Category_ID} className="flex items-center justify-between">
+                    <span className="text-slate-600 truncate">{cat.Category_Name}</span>
+                    <span className="font-semibold text-[#0A1A3C] tabular-nums">{count}</span>
                   </div>
                 );
               })}
