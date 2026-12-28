@@ -518,11 +518,30 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     await refreshFromSupabase(supabaseAuthId);
 
     const assignedComplaint = state.complaints.find((c) => c.Complaint_ID === input.complaintId);
+    const complainant = assignedComplaint
+      ? state.users.find((u) => u.User_ID === assignedComplaint.User_ID)
+      : null;
+
     if (assignee?.Login_ID && assignedComplaint) {
       triggerEmailNotification({
         to: assignee.Login_ID,
         subject: `[IRAMS] Ticket Assigned: ${assignedComplaint.Reference_No}`,
         heading: `Complaint Assigned (${input.supportLevel})`,
+        referenceNo: assignedComplaint.Reference_No,
+        statusLabel: targetStatus,
+        summary: actionLabel,
+      });
+    }
+
+    if (
+      complainant?.Login_ID &&
+      assignedComplaint &&
+      complainant.Login_ID !== assignee?.Login_ID
+    ) {
+      triggerEmailNotification({
+        to: complainant.Login_ID,
+        subject: `[IRAMS] Complaint Update (${targetStatus}): ${assignedComplaint.Reference_No}`,
+        heading: 'Complaint Assigned for Action',
         referenceNo: assignedComplaint.Reference_No,
         statusLabel: targetStatus,
         summary: actionLabel,
