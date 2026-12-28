@@ -285,12 +285,25 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
         return { error: error.message };
       }
       if (data.user) {
-        setSupabaseAuthId(data.user.id);
-        await refreshFromSupabase(
+        const loaded = await loadSupabaseIramsState(
           data.user.id,
           data.user.email,
           data.user.user_metadata?.full_name as string | undefined
         );
+        const signedInUser = loaded.state.users.find(
+          (u) => u.User_ID === loaded.currentUserNumId
+        );
+        if (signedInUser?.Account_Status === 'Inactive') {
+          await supabase.auth.signOut();
+          return {
+            error: 'Your account is currently Inactive. Please contact IT Department Staff.',
+          };
+        }
+        setSupabaseAuthId(data.user.id);
+        setState(loaded.state);
+        setSupabaseIdMaps(loaded.idMaps);
+        setCurrentUserId(loaded.currentUserNumId);
+        setLastError(loaded.dbError);
       }
       return { error: null };
     } catch (err) {
