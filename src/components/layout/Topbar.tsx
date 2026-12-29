@@ -35,7 +35,7 @@ export function Topbar() {
   const unreadCount = userNotifications.filter((m) => m.Notification_Status === 'Unread').length;
 
   return (
-    <header className="no-print h-14 bg-white border-b border-slate-200 px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
+    <header className="no-print h-[72px] bg-white rounded-2xl border border-slate-200/80 shadow-sm px-5 sm:px-6 flex items-center justify-between gap-4 sticky top-3 z-30">
       <div className="flex items-center gap-3 min-w-0">
         <span className="text-xs font-medium text-[#0A1A3C] truncate">
           {currentUser.Department}
