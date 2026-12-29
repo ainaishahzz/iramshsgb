@@ -59,7 +59,8 @@ export interface DbUserProfile {
 }
 
 export interface DbAssetRow {
-  id: string;
+  asset_id?: string;
+  id?: string;
   asset_name: string;
   asset_serial_number: string;
   asset_code: string | null;
@@ -69,6 +70,7 @@ export interface DbAssetRow {
   ip_address: string | null;
   asset_status: string;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface DbComplaintRow {
@@ -89,7 +91,8 @@ export interface DbComplaintRow {
 }
 
 export interface DbManagementRow {
-  id: string;
+  management_id?: string;
+  id?: string;
   complaint_id: string;
   assigned_to: string;
   assigned_by: string;
@@ -102,10 +105,12 @@ export interface DbManagementRow {
   response_time_target: number | null;
   resolution_time_target: number | null;
   deadline: string | null;
+  created_at?: string;
 }
 
 export interface DbProgressRow {
-  id: string;
+  progress_id?: string;
+  id?: string;
   complaint_id: string;
   updated_by: string;
   status: string;
@@ -114,7 +119,8 @@ export interface DbProgressRow {
 }
 
 export interface DbResolutionRow {
-  id: string;
+  resolution_id?: string;
+  id?: string;
   complaint_id: string;
   resolved_by: string;
   troubleshooting_actions: string | null;
@@ -126,12 +132,23 @@ export interface DbResolutionRow {
 }
 
 export interface DbFeedbackRow {
-  id: string;
+  feedback_id?: string;
+  id?: string;
   complaint_id: string;
   user_id: string;
   is_resolved_confirmed: boolean;
   feedback_details: string;
   created_at: string;
+}
+
+export interface DbReportRow {
+  report_id?: string;
+  id?: string;
+  generated_by: string;
+  report_type: string;
+  report_period_start: string;
+  report_period_end: string;
+  generated_at: string;
 }
 
 export interface SupabaseIdMaps {
@@ -250,8 +267,9 @@ export async function loadSupabaseIramsState(
 
   const assets: Asset[] = dbAssets.map((a, idx) => {
     const numId = idx + 1;
-    idMaps.assetUuidByNum[numId] = a.id;
-    idMaps.assetNumByUuid[a.id] = numId;
+    const aid = a.asset_id ?? a.id ?? '';
+    idMaps.assetUuidByNum[numId] = aid;
+    idMaps.assetNumByUuid[aid] = numId;
     const coverage: ContractCoverageStatus =
       a.asset_status === 'KKM Asset' || a.asset_status === 'Out of Contract'
         ? a.asset_status

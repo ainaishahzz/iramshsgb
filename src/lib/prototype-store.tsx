@@ -360,10 +360,10 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       } else {
         const { data: assetMatch } = await supabase
           .from('assets')
-          .select('id')
+          .select('asset_id')
           .or(`asset_code.ilike.${assetInput},asset_serial_number.ilike.${assetInput}`)
           .maybeSingle();
-        resolvedAssetUuid = assetMatch?.id ?? null;
+        resolvedAssetUuid = assetMatch?.asset_id ?? null;
       }
     }
 
@@ -995,7 +995,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
         ip_address: input.ipAddress.trim() || null,
         asset_status: input.contractCoverageStatus,
       })
-      .eq('id', assetUuid);
+      .eq('asset_id', assetUuid);
 
     if (error) {
       setLastError(error.message);
