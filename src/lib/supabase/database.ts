@@ -180,7 +180,7 @@ export async function fetchAuthenticatedUserProfile(): Promise<DbUserProfile | n
   if (!user) return null;
 
   const { data, error } = await supabase
-    .from('users')
+    .from('USER')
     .select('*')
     .eq('user_id', user.id)
     .maybeSingle();
@@ -199,7 +199,7 @@ export async function updateMySupabaseProfile(
   >
 ) {
   const supabase = createClient();
-  return supabase.from('users').update(updates).eq('user_id', userId).select().single();
+  return supabase.from('USER').update(updates).eq('user_id', userId).select().single();
 }
 
 export async function loadSupabaseIramsState(
@@ -216,13 +216,13 @@ export async function loadSupabaseIramsState(
 
   const [usersRes, assetsRes, complaintsRes, mgmtRes, progressRes, resRes, fbRes] =
     await Promise.all([
-      supabase.from('users').select('*').order('created_at', { ascending: true }),
-      supabase.from('assets').select('*').order('created_at', { ascending: false }),
-      supabase.from('complaints').select('*').order('submitted_at', { ascending: false }),
-      supabase.from('complaint_management').select('*').order('assignment_date', { ascending: true }),
-      supabase.from('complaint_progress').select('*').order('created_at', { ascending: true }),
-      supabase.from('complaint_resolution_history').select('*').order('created_at', { ascending: true }),
-      supabase.from('complaint_feedback').select('*').order('created_at', { ascending: true }),
+      supabase.from('USER').select('*').order('created_at', { ascending: true }),
+      supabase.from('ASSET').select('*').order('created_at', { ascending: false }),
+      supabase.from('COMPLAINT').select('*').order('submitted_at', { ascending: false }),
+      supabase.from('COMPLAINT_MANAGEMENT').select('*').order('assignment_date', { ascending: true }),
+      supabase.from('COMPLAINT_PROGRESS').select('*').order('created_at', { ascending: true }),
+      supabase.from('COMPLAINT_RESOLUTION_HISTORY').select('*').order('created_at', { ascending: true }),
+      supabase.from('COMPLAINT_FEEDBACK').select('*').order('created_at', { ascending: true }),
     ]);
 
   const dbError = usersRes.error?.message || complaintsRes.error?.message || null;

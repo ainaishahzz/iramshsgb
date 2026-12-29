@@ -31,7 +31,7 @@ export async function POST(request: Request) {
 
     // Verify the authenticated user actually owns this complaint (prevents spoofed alerts)
     const { data: ownedComplaint, error: compErr } = await supabase
-      .from('complaints')
+      .from('COMPLAINT')
       .select('complaints_id, complaint_reference, status, user_id')
       .eq('complaint_reference', referenceNo)
       .maybeSingle();
@@ -45,7 +45,7 @@ export async function POST(request: Request) {
 
     const admin = createAdminClient();
     const { data: contractors, error: contractorErr } = await admin
-      .from('users')
+      .from('USER')
       .select('user_id, full_name, email, role, account_status')
       .eq('role', 'IT Contractor');
 

@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     }
 
     const { data: callerProfile } = await supabase
-      .from('users')
+      .from('USER')
       .select('role')
       .eq('user_id', user.id)
       .maybeSingle();
@@ -69,7 +69,7 @@ export async function POST(request: Request) {
 
     // Check duplicate email or staff_id before creating Auth user
     const { data: existingEmail } = await admin
-      .from('users')
+      .from('USER')
       .select('user_id')
       .eq('email', email)
       .maybeSingle();
@@ -83,7 +83,7 @@ export async function POST(request: Request) {
 
     if (staffId) {
       const { data: existingStaffId } = await admin
-        .from('users')
+        .from('USER')
         .select('user_id')
         .eq('staff_id', staffId)
         .maybeSingle();
@@ -116,7 +116,7 @@ export async function POST(request: Request) {
 
     // 2. Upsert full profile in public.users (rollback Auth user if this fails)
     const { data: profile, error: profileErr } = await admin
-      .from('users')
+      .from('USER')
       .upsert(
         {
           user_id: newUserId,

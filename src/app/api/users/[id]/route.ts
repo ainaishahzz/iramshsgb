@@ -22,7 +22,7 @@ export async function PATCH(
     }
 
     const { data: callerProfile } = await supabase
-      .from('users')
+      .from('USER')
       .select('role')
       .eq('user_id', user.id)
       .maybeSingle();
@@ -62,7 +62,7 @@ export async function PATCH(
 
     // Update public.users via caller's IT Staff RLS session (or admin client for Auth ban sync)
     const { data: updated, error: updateErr } = await supabase
-      .from('users')
+      .from('USER')
       .update({
         full_name: fullName,
         staff_id: staffId,

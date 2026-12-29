@@ -359,7 +359,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
         resolvedAssetUuid = supabaseIdMaps?.assetUuidByNum[existingAsset.Asset_ID] ?? null;
       } else {
         const { data: assetMatch } = await supabase
-          .from('assets')
+          .from('ASSET')
           .select('asset_id')
           .or(`asset_code.ilike.${assetInput},asset_serial_number.ilike.${assetInput}`)
           .maybeSingle();
@@ -378,7 +378,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
         : input.problemDescription.trim();
 
     const { data: inserted, error: insertErr } = await supabase
-      .from('complaints')
+      .from('COMPLAINT')
       .insert({
         complaint_reference: refNo,
         user_id: user.id,
@@ -399,7 +399,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       return { complaint: null, error: msg };
     }
 
-    const { error: progressErr } = await supabase.from('complaint_progress').insert({
+    const { error: progressErr } = await supabase.from('COMPLAINT_PROGRESS').insert({
       complaint_id: inserted.complaints_id,
       updated_by: user.id,
       status: 'Open',
@@ -535,7 +535,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       : null;
 
     const supabase = createClient();
-    const { error: mgmtErr } = await supabase.from('complaint_management').insert({
+    const { error: mgmtErr } = await supabase.from('COMPLAINT_MANAGEMENT').insert({
       complaint_id: complaintUuid,
       assigned_to: assigneeUuid,
       assigned_by: supabaseAuthId,
@@ -560,7 +560,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     }
 
     const { error: compErr } = await supabase
-      .from('complaints')
+      .from('COMPLAINT')
       .update(complaintPatch)
       .eq('complaints_id', complaintUuid);
 
@@ -569,7 +569,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       return { error: compErr.message };
     }
 
-    const { error: progErr } = await supabase.from('complaint_progress').insert({
+    const { error: progErr } = await supabase.from('COMPLAINT_PROGRESS').insert({
       complaint_id: complaintUuid,
       updated_by: supabaseAuthId,
       status: targetStatus,
@@ -675,7 +675,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     const supabase = createClient();
 
     const { error } = await supabase
-      .from('complaints')
+      .from('COMPLAINT')
       .update({ status })
       .eq('complaints_id', complaintUuid);
 
@@ -684,7 +684,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       return { error: error.message };
     }
 
-    const { error: progErr } = await supabase.from('complaint_progress').insert({
+    const { error: progErr } = await supabase.from('COMPLAINT_PROGRESS').insert({
       complaint_id: complaintUuid,
       updated_by: supabaseAuthId,
       status,
@@ -750,7 +750,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     const note = `Resolusi direkodkan: ${input.resolutionDetails.trim()}. Menunggu pengesahan pengadu.`;
     const supabase = createClient();
 
-    const { error: resErr } = await supabase.from('complaint_resolution_history').insert({
+    const { error: resErr } = await supabase.from('COMPLAINT_RESOLUTION_HISTORY').insert({
       complaint_id: complaintUuid,
       resolved_by: supabaseAuthId,
       troubleshooting_actions: input.troubleshootingActions.trim(),
@@ -765,7 +765,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     }
 
     const { error: compErr } = await supabase
-      .from('complaints')
+      .from('COMPLAINT')
       .update({ status: 'Completed' })
       .eq('complaints_id', complaintUuid);
 
@@ -774,7 +774,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       return { error: compErr.message };
     }
 
-    const { error: progErr } = await supabase.from('complaint_progress').insert({
+    const { error: progErr } = await supabase.from('COMPLAINT_PROGRESS').insert({
       complaint_id: complaintUuid,
       updated_by: supabaseAuthId,
       status: 'Completed',
@@ -847,7 +847,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     const nextStatus: ComplaintStatus = input.isResolvedConfirmed ? 'Closed' : 'In Progress';
     const supabase = createClient();
 
-    const { error: fbErr } = await supabase.from('complaint_feedback').insert({
+    const { error: fbErr } = await supabase.from('COMPLAINT_FEEDBACK').insert({
       complaint_id: complaintUuid,
       user_id: supabaseAuthId,
       is_resolved_confirmed: input.isResolvedConfirmed,
@@ -861,7 +861,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
 
     if (isItStaff) {
       await supabase
-        .from('complaints')
+        .from('COMPLAINT')
         .update({ status: nextStatus })
         .eq('complaints_id', complaintUuid);
     }
@@ -936,7 +936,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     }
     const supabase = createClient();
     const { data, error } = await supabase
-      .from('assets')
+      .from('ASSET')
       .insert({
         asset_name: input.assetType.trim(),
         asset_serial_number: input.serialNumber.trim(),
@@ -984,7 +984,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     }
     const supabase = createClient();
     const { error } = await supabase
-      .from('assets')
+      .from('ASSET')
       .update({
         asset_name: input.assetType.trim(),
         asset_serial_number: input.serialNumber.trim(),
@@ -1015,7 +1015,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       return { error: 'You must be signed in to save report records.' };
     }
     const supabase = createClient();
-    const { error } = await supabase.from('reports').insert({
+    const { error } = await supabase.from('REPORT').insert({
       generated_by: supabaseAuthId,
       report_type: input.reportType,
       report_period_start: input.periodStart,

@@ -55,7 +55,7 @@ export async function updateSession(request: NextRequest) {
   // Server-side RBAC check for role-restricted routes
   if (user && (pathname.startsWith('/users') || pathname.startsWith('/reports') || pathname.startsWith('/assets'))) {
     const { data: profile } = await supabase
-      .from('users')
+      .from('USER')
       .select('role')
       .eq('user_id', user.id)
       .maybeSingle();
