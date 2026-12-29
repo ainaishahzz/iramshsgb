@@ -432,10 +432,8 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     }
 
     const complaintUrl = buildComplaintUrl(createdComplaint.Complaint_ID);
-    const notifiedEmails = new Set<string>();
 
     if (user.email) {
-      notifiedEmails.add(user.email.toLowerCase());
       triggerEmailNotification({
         to: user.email,
         subject: `[IRAMS] Complaint Submitted: ${createdComplaint.Reference_No}`,
@@ -447,28 +445,34 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       });
     }
 
-    // Notify IT Contractor(s) when Hospital Staff submits a new complaint
+    // Notify IT Contractor(s) first via server-side API (works even under Hospital Staff RLS)
     const submitterRole =
       loaded.state.users.find((u) => u.User_ID === loaded.currentUserNumId)?.Account_Type ?? 'USER';
     if (submitterRole === 'USER') {
-      const contractors = loaded.state.users.filter(
-        (u) => u.Account_Type === 'CONTRACTOR' && u.Account_Status !== 'Inactive'
-      );
-      for (const contractor of contractors) {
-        const emailLower = contractor.Login_ID?.toLowerCase();
-        if (emailLower && !notifiedEmails.has(emailLower)) {
-          notifiedEmails.add(emailLower);
-          triggerEmailNotification({
-            to: contractor.Login_ID,
-            subject: `[IRAMS] New Complaint (${categoryName}): ${createdComplaint.Reference_No}`,
-            heading: 'New Hospital Staff IT Complaint',
-            referenceNo: createdComplaint.Reference_No,
-            statusLabel: 'Open',
-            summary: `Category: ${categoryName}. Location: ${input.complaintLocation.trim()}. Issue: ${input.problemDescription.trim()}`,
-            actionUrl: complaintUrl,
-          });
-        }
-      }
+      void fetch('/api/complaints/notify-contractor', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          referenceNo: createdComplaint.Reference_No,
+          categoryName,
+          location: input.complaintLocation.trim(),
+          description: input.problemDescription.trim(),
+          complaintUrl,
+        }),
+      })
+        .then(async (res) => {
+          if (!res.ok) {
+            const body = await res.json().catch(() => ({}));
+            console.warn(
+              '[IRAMS Contractor Notification]',
+              res.status,
+              body.error || 'IT Contractor email not sent'
+            );
+          }
+        })
+        .catch((err) => {
+          console.warn('[IRAMS Contractor Notification]', err);
+        });
     }
 
     return { complaint: createdComplaint, error: null };
