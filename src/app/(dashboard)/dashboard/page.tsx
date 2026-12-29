@@ -15,6 +15,8 @@ export default function DashboardPage() {
   const [selectedComplaintId, setSelectedComplaintId] = useState<number | null>(null);
   const [isResolvedConfirmed, setIsResolvedConfirmed] = useState(true);
   const [feedbackDetails, setFeedbackDetails] = useState('');
+  const [drawerError, setDrawerError] = useState('');
+  const [drawerBusy, setDrawerBusy] = useState(false);
 
   if (!currentUser) return null;
 
@@ -52,9 +54,10 @@ export default function DashboardPage() {
     const drawerCategory = drawerComplaint
       ? state.categories.find((cat) => cat.Category_ID === drawerComplaint.Category_ID)
       : null;
-    const drawerResolution = drawerComplaint
-      ? state.resolutions.find((r) => r.Complaint_ID === drawerComplaint.Complaint_ID)
-      : null;
+    const drawerResolutions = drawerComplaint
+      ? state.resolutions.filter((r) => r.Complaint_ID === drawerComplaint.Complaint_ID)
+      : [];
+    const drawerResolution = drawerResolutions[drawerResolutions.length - 1] ?? null;
     const drawerProgress = drawerComplaint
       ? state.progress
           .filter((p) => p.Complaint_ID === drawerComplaint.Complaint_ID)
@@ -64,15 +67,28 @@ export default function DashboardPage() {
 
     const handleDrawerFeedback = async (e: React.FormEvent) => {
       e.preventDefault();
-      if (!drawerComplaint || !feedbackDetails.trim()) return;
+      if (!drawerComplaint || drawerBusy) return;
+      if (!feedbackDetails.trim()) {
+        setDrawerError(
+          isResolvedConfirmed
+            ? 'Please enter your verification comment.'
+            : 'An escalation reason is required when reporting an unresolved issue.'
+        );
+        return;
+      }
+      setDrawerBusy(true);
+      setDrawerError('');
       const { error } = await submitFeedback({
         complaintId: drawerComplaint.Complaint_ID,
         isResolvedConfirmed,
         feedbackDetails,
       });
-      if (!error) {
-        setFeedbackDetails('');
+      setDrawerBusy(false);
+      if (error) {
+        setDrawerError(error);
+        return;
       }
+      setFeedbackDetails('');
     };
 
     return (
@@ -277,19 +293,40 @@ export default function DashboardPage() {
                         </span>
                       </label>
                     </div>
-                    <textarea
-                      rows={2}
-                      value={feedbackDetails}
-                      onChange={(e) => setFeedbackDetails(e.target.value)}
-                      placeholder="..."
-                      className="w-full px-3 py-2 border border-slate-300 rounded-md bg-white"
-                      required
-                    />
+                    {drawerError && (
+                      <div className="p-2 rounded bg-red-50 border border-red-200 text-red-700 text-[11px]">
+                        {drawerError}
+                      </div>
+                    )}
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                        {isResolvedConfirmed
+                          ? 'Verification Comment (Required)'
+                          : 'Escalation Reason (Required)'}{' '}
+                        <span className="text-red-500">*</span>
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={feedbackDetails}
+                        onChange={(e) => {
+                          setFeedbackDetails(e.target.value);
+                          setDrawerError('');
+                        }}
+                        placeholder={
+                          isResolvedConfirmed
+                            ? 'Confirm the issue is resolved...'
+                            : 'Explain why the issue persists...'
+                        }
+                        className="w-full px-3 py-2 border border-slate-300 rounded-md bg-white"
+                        required
+                      />
+                    </div>
                     <button
                       type="submit"
-                      className="px-3.5 py-2 rounded-md bg-[#1857D6] hover:bg-[#0F2E7A] text-white font-medium transition"
+                      disabled={drawerBusy}
+                      className="px-3.5 py-2 rounded-md bg-[#1857D6] hover:bg-[#0F2E7A] disabled:opacity-60 text-white font-medium transition"
                     >
-                      {t('submitVerification')}
+                      {drawerBusy ? 'Submitting...' : t('submitVerification')}
                     </button>
                   </form>
                 )}

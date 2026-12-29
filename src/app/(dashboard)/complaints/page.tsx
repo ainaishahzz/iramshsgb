@@ -95,7 +95,7 @@ export default function ComplaintsListPage() {
             <option value="ALL">{t('allStatuses')}</option>
             {ALL_STATUSES.map((s) => (
               <option key={s} value={s}>
-                {s}
+                {s === 'In Monitoring' ? 'In Monitoring (KIV - 30 Days)' : s}
               </option>
             ))}
           </select>
@@ -131,7 +131,7 @@ export default function ComplaintsListPage() {
             <tbody className="divide-y divide-slate-100 text-xs">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-slate-500">
+                  <td colSpan={isUserRole ? 5 : 6} className="py-10 text-center text-slate-500">
                     {t('noMatchComplaints')}
                   </td>
                 </tr>
@@ -145,7 +145,7 @@ export default function ComplaintsListPage() {
                   const mon = state.monitoring.find((m) => m.Complaint_ID === c.Complaint_ID);
                   const slaStatus = mon
                     ? computeEffectiveSlaStatus(mon.SLA_Status, mon.Deadline, c.Current_Status)
-                    : 'Within SLA';
+                    : 'Pending Triage';
 
                   return (
                     <tr key={c.Complaint_ID} className="hover:bg-[#E0F2FF]/25 transition">

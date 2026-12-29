@@ -196,6 +196,11 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const buildComplaintUrl = (complaintNumId: number) => {
+    if (typeof window === 'undefined') return undefined;
+    return `${window.location.origin}/complaints/${complaintNumId}`;
+  };
+
   const triggerEmailNotification = (payload: {
     to: string;
     subject: string;
@@ -203,6 +208,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     referenceNo: string;
     statusLabel: string;
     summary: string;
+    actionUrl?: string;
   }) => {
     if (!payload.to || !payload.to.includes('@')) return;
     void fetch('/api/notifications/email', {
@@ -425,15 +431,44 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
+    const complaintUrl = buildComplaintUrl(createdComplaint.Complaint_ID);
+    const notifiedEmails = new Set<string>();
+
     if (user.email) {
+      notifiedEmails.add(user.email.toLowerCase());
       triggerEmailNotification({
         to: user.email,
         subject: `[IRAMS] Complaint Submitted: ${createdComplaint.Reference_No}`,
         heading: 'IT Complaint Received',
         referenceNo: createdComplaint.Reference_No,
         statusLabel: 'Open',
-        summary: `Your IT complaint at ${input.complaintLocation.trim()} (${categoryName}) has been registered.`,
+        summary: `Your IT complaint at ${input.complaintLocation.trim()} (${categoryName}) has been registered with status Open.`,
+        actionUrl: complaintUrl,
       });
+    }
+
+    // Notify IT Contractor(s) when Hospital Staff submits a new complaint
+    const submitterRole =
+      loaded.state.users.find((u) => u.User_ID === loaded.currentUserNumId)?.Account_Type ?? 'USER';
+    if (submitterRole === 'USER') {
+      const contractors = loaded.state.users.filter(
+        (u) => u.Account_Type === 'CONTRACTOR' && u.Account_Status !== 'Inactive'
+      );
+      for (const contractor of contractors) {
+        const emailLower = contractor.Login_ID?.toLowerCase();
+        if (emailLower && !notifiedEmails.has(emailLower)) {
+          notifiedEmails.add(emailLower);
+          triggerEmailNotification({
+            to: contractor.Login_ID,
+            subject: `[IRAMS] New Complaint (${categoryName}): ${createdComplaint.Reference_No}`,
+            heading: 'New Hospital Staff IT Complaint',
+            referenceNo: createdComplaint.Reference_No,
+            statusLabel: 'Open',
+            summary: `Category: ${categoryName}. Location: ${input.complaintLocation.trim()}. Issue: ${input.problemDescription.trim()}`,
+            actionUrl: complaintUrl,
+          });
+        }
+      }
     }
 
     return { complaint: createdComplaint, error: null };
@@ -442,8 +477,21 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
   const allocateComplaint = async (
     input: AllocateComplaintInput
   ): Promise<{ error: string | null }> => {
-    if (!supabaseAuthId || !supabaseIdMaps) {
+    if (!supabaseAuthId || !supabaseIdMaps || !currentUser) {
       return { error: 'You must be signed in to assign complaints.' };
+    }
+    if (currentUser.Account_Type === 'USER') {
+      return { error: 'Insufficient permissions. Hospital Staff cannot assign complaints.' };
+    }
+    const existingComplaint = state.complaints.find((c) => c.Complaint_ID === input.complaintId);
+    if (!existingComplaint) {
+      return { error: 'Complaint record not found.' };
+    }
+    if (
+      existingComplaint.Current_Status === 'Closed' ||
+      existingComplaint.Current_Status === 'Cancelled'
+    ) {
+      return { error: 'Cannot assign a Closed or Cancelled complaint.' };
     }
     const complaintUuid = supabaseIdMaps.complaintUuidByNum[input.complaintId];
     const assigneeUuid = supabaseIdMaps.userUuidByNum[input.allocatedPersonnelId];
@@ -452,9 +500,23 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     }
 
     const assignee = state.users.find((u) => u.User_ID === input.allocatedPersonnelId);
+    if (!assignee || assignee.Account_Type === 'USER') {
+      return { error: 'Invalid assignee. Select an IT Contractor or IT Staff member.' };
+    }
+    const complainant = state.users.find((u) => u.User_ID === existingComplaint.User_ID);
     const targetStatus: ComplaintStatus =
       input.newStatus ??
-      (assignee?.Account_Type === 'CONTRACTOR' ? 'Assigned to Contractor' : 'In Progress');
+      (assignee.Account_Type === 'CONTRACTOR' ? 'Assigned to Contractor' : 'In Progress');
+
+    const contractorAllowed: ComplaintStatus[] = [
+      'Assigned to Contractor',
+      'In Progress',
+      'In Monitoring',
+      'Completed',
+    ];
+    if (currentUser.Account_Type === 'CONTRACTOR' && !contractorAllowed.includes(targetStatus)) {
+      return { error: 'IT Contractor cannot set complaint status to Closed or Cancelled.' };
+    }
 
     const actionLabel = (
       input.escalationReason
@@ -517,34 +579,31 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
 
     await refreshFromSupabase(supabaseAuthId);
 
-    const assignedComplaint = state.complaints.find((c) => c.Complaint_ID === input.complaintId);
-    const complainant = assignedComplaint
-      ? state.users.find((u) => u.User_ID === assignedComplaint.User_ID)
-      : null;
+    const complaintUrl = buildComplaintUrl(existingComplaint.Complaint_ID);
+    const sentTo = new Set<string>();
 
-    if (assignee?.Login_ID && assignedComplaint) {
+    if (assignee.Login_ID) {
+      sentTo.add(assignee.Login_ID.toLowerCase());
       triggerEmailNotification({
         to: assignee.Login_ID,
-        subject: `[IRAMS] Ticket Assigned: ${assignedComplaint.Reference_No}`,
+        subject: `[IRAMS] Ticket Assigned: ${existingComplaint.Reference_No}`,
         heading: `Complaint Assigned (${input.supportLevel})`,
-        referenceNo: assignedComplaint.Reference_No,
+        referenceNo: existingComplaint.Reference_No,
         statusLabel: targetStatus,
         summary: actionLabel,
+        actionUrl: complaintUrl,
       });
     }
 
-    if (
-      complainant?.Login_ID &&
-      assignedComplaint &&
-      complainant.Login_ID !== assignee?.Login_ID
-    ) {
+    if (complainant?.Login_ID && !sentTo.has(complainant.Login_ID.toLowerCase())) {
       triggerEmailNotification({
         to: complainant.Login_ID,
-        subject: `[IRAMS] Complaint Update (${targetStatus}): ${assignedComplaint.Reference_No}`,
+        subject: `[IRAMS] Complaint Update (${targetStatus}): ${existingComplaint.Reference_No}`,
         heading: 'Complaint Assigned for Action',
-        referenceNo: assignedComplaint.Reference_No,
+        referenceNo: existingComplaint.Reference_No,
         statusLabel: targetStatus,
         summary: actionLabel,
+        actionUrl: complaintUrl,
       });
     }
 
@@ -556,14 +615,58 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     status: ComplaintStatus,
     details: string
   ): Promise<{ error: string | null }> => {
-    if (!supabaseAuthId || !supabaseIdMaps) {
+    if (!supabaseAuthId || !supabaseIdMaps || !currentUser) {
       return { error: 'You must be signed in to update status.' };
     }
+    if (currentUser.Account_Type === 'USER') {
+      return {
+        error:
+          'Insufficient permissions. Hospital Staff cannot modify complaint status directly.',
+      };
+    }
+
+    const contractorAllowed: ComplaintStatus[] = [
+      'Assigned to Contractor',
+      'In Progress',
+      'In Monitoring',
+      'Completed',
+    ];
+    const itStaffAllowed: ComplaintStatus[] = [
+      'Assigned to Contractor',
+      'In Progress',
+      'In Monitoring',
+      'Completed',
+      'Closed',
+      'Cancelled',
+    ];
+    const allowedStatuses =
+      currentUser.Account_Type === 'IT_STAFF' ? itStaffAllowed : contractorAllowed;
+
+    if (!allowedStatuses.includes(status)) {
+      return {
+        error: `Insufficient permissions. ${
+          currentUser.Account_Type === 'CONTRACTOR' ? 'IT Contractor' : 'User'
+        } cannot set status to "${status}".`,
+      };
+    }
+
+    const existingComplaint = state.complaints.find((c) => c.Complaint_ID === complaintId);
+    if (!existingComplaint) {
+      return { error: 'Complaint record not found.' };
+    }
+    if (
+      existingComplaint.Current_Status === 'Closed' ||
+      existingComplaint.Current_Status === 'Cancelled'
+    ) {
+      return { error: `Complaint is already ${existingComplaint.Current_Status}.` };
+    }
+
     const complaintUuid = supabaseIdMaps.complaintUuidByNum[complaintId];
     if (!complaintUuid) {
       return { error: 'Complaint record not found.' };
     }
 
+    const complainant = state.users.find((u) => u.User_ID === existingComplaint.User_ID);
     const note = details.trim() || `Status dikemaskini kepada ${status}.`;
     const supabase = createClient();
 
@@ -591,18 +694,19 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
 
     await refreshFromSupabase(supabaseAuthId);
 
-    const updatedComplaint = state.complaints.find((c) => c.Complaint_ID === complaintId);
-    const complainant = updatedComplaint
-      ? state.users.find((u) => u.User_ID === updatedComplaint.User_ID)
-      : null;
-    if (complainant?.Login_ID && updatedComplaint) {
+    const statusDisplay = status === 'In Monitoring' ? 'In Monitoring (KIV - 30 Days)' : status;
+    if (complainant?.Login_ID) {
       triggerEmailNotification({
         to: complainant.Login_ID,
-        subject: `[IRAMS] Status Update (${status}): ${updatedComplaint.Reference_No}`,
-        heading: `Complaint Status Updated to ${status}`,
-        referenceNo: updatedComplaint.Reference_No,
-        statusLabel: status,
+        subject: `[IRAMS] Status Update (${statusDisplay}): ${existingComplaint.Reference_No}`,
+        heading:
+          status === 'Completed'
+            ? 'IT Complaint Completed — Verification Required'
+            : `Complaint Status Updated to ${statusDisplay}`,
+        referenceNo: existingComplaint.Reference_No,
+        statusLabel: statusDisplay,
         summary: note,
+        actionUrl: buildComplaintUrl(complaintId),
       });
     }
 
@@ -612,14 +716,33 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
   const resolveComplaint = async (
     input: ResolveComplaintInput
   ): Promise<{ error: string | null }> => {
-    if (!supabaseAuthId || !supabaseIdMaps) {
+    if (!supabaseAuthId || !supabaseIdMaps || !currentUser) {
       return { error: 'You must be signed in to record resolution.' };
+    }
+    if (currentUser.Account_Type === 'USER') {
+      return {
+        error: 'Insufficient permissions. Only IT Staff or IT Contractor can record resolution.',
+      };
+    }
+    if (!input.troubleshootingActions.trim() || !input.resolutionDetails.trim()) {
+      return { error: 'Troubleshooting actions and resolution summary are required.' };
+    }
+    const existingComplaint = state.complaints.find((c) => c.Complaint_ID === input.complaintId);
+    if (!existingComplaint) {
+      return { error: 'Complaint record not found.' };
+    }
+    if (
+      existingComplaint.Current_Status === 'Closed' ||
+      existingComplaint.Current_Status === 'Cancelled'
+    ) {
+      return { error: `Complaint is already ${existingComplaint.Current_Status}.` };
     }
     const complaintUuid = supabaseIdMaps.complaintUuidByNum[input.complaintId];
     if (!complaintUuid) {
       return { error: 'Complaint record not found.' };
     }
 
+    const complainant = state.users.find((u) => u.User_ID === existingComplaint.User_ID);
     const note = `Resolusi direkodkan: ${input.resolutionDetails.trim()}. Menunggu pengesahan pengadu.`;
     const supabase = createClient();
 
@@ -661,18 +784,15 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
 
     await refreshFromSupabase(supabaseAuthId);
 
-    const resolvedComplaint = state.complaints.find((c) => c.Complaint_ID === input.complaintId);
-    const complainant = resolvedComplaint
-      ? state.users.find((u) => u.User_ID === resolvedComplaint.User_ID)
-      : null;
-    if (complainant?.Login_ID && resolvedComplaint) {
+    if (complainant?.Login_ID) {
       triggerEmailNotification({
         to: complainant.Login_ID,
-        subject: `[IRAMS] Complaint Resolved: ${resolvedComplaint.Reference_No}`,
+        subject: `[IRAMS] Complaint Resolved: ${existingComplaint.Reference_No}`,
         heading: 'IT Complaint Completed — Verification Required',
-        referenceNo: resolvedComplaint.Reference_No,
+        referenceNo: existingComplaint.Reference_No,
         statusLabel: 'Completed',
-        summary: `Resolution: ${input.resolutionDetails.trim()}. Please log in to confirm resolution.`,
+        summary: `Resolution: ${input.resolutionDetails.trim()}. Please log in to confirm whether the issue is resolved or submit an escalation reason if it persists.`,
+        actionUrl: buildComplaintUrl(input.complaintId),
       });
     }
 
@@ -682,13 +802,43 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
   const submitFeedback = async (
     input: SubmitFeedbackInput
   ): Promise<{ error: string | null }> => {
-    if (!supabaseAuthId || !supabaseIdMaps) {
+    if (!supabaseAuthId || !supabaseIdMaps || !currentUser) {
       return { error: 'You must be signed in to submit feedback.' };
     }
+    const existingComplaint = state.complaints.find((c) => c.Complaint_ID === input.complaintId);
+    if (!existingComplaint) {
+      return { error: 'Complaint record not found.' };
+    }
+    if (existingComplaint.Current_Status !== 'Completed') {
+      return { error: 'Verification feedback can only be submitted for Completed complaints.' };
+    }
+    const isOwner = existingComplaint.User_ID === currentUser.User_ID;
+    const isItStaff = currentUser.Account_Type === 'IT_STAFF';
+    if (!isOwner && !isItStaff) {
+      return { error: 'Insufficient permissions to verify this complaint.' };
+    }
+    const trimmedDetails = input.feedbackDetails.trim();
+    if (!trimmedDetails) {
+      return {
+        error: input.isResolvedConfirmed
+          ? 'Please enter your verification comment.'
+          : 'An escalation reason is required when the issue persists.',
+      };
+    }
+
     const complaintUuid = supabaseIdMaps.complaintUuidByNum[input.complaintId];
     if (!complaintUuid) {
       return { error: 'Complaint record not found.' };
     }
+
+    const complainant = state.users.find((u) => u.User_ID === existingComplaint.User_ID);
+    const complaintAllocations = state.allocations.filter(
+      (a) => a.Complaint_ID === input.complaintId
+    );
+    const latestAllocation = complaintAllocations[complaintAllocations.length - 1];
+    const latestAssignee = latestAllocation
+      ? state.users.find((u) => u.User_ID === latestAllocation.Allocated_Personnel_ID)
+      : null;
 
     const nextStatus: ComplaintStatus = input.isResolvedConfirmed ? 'Closed' : 'In Progress';
     const supabase = createClient();
@@ -697,7 +847,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       complaint_id: complaintUuid,
       user_id: supabaseAuthId,
       is_resolved_confirmed: input.isResolvedConfirmed,
-      feedback_details: input.feedbackDetails.trim(),
+      feedback_details: trimmedDetails,
     });
 
     if (fbErr) {
@@ -705,7 +855,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       return { error: fbErr.message };
     }
 
-    if (currentUser?.Account_Type === 'IT_STAFF') {
+    if (isItStaff) {
       await supabase
         .from('complaints')
         .update({ status: nextStatus })
@@ -713,6 +863,43 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     }
 
     await refreshFromSupabase(supabaseAuthId);
+
+    const complaintUrl = buildComplaintUrl(input.complaintId);
+    if (!input.isResolvedConfirmed) {
+      // Notify responsible IT personnel (latest assignee, fallback to IT Staff/Contractors)
+      const recipients = latestAssignee
+        ? [latestAssignee]
+        : state.users.filter(
+            (u) => u.Account_Type !== 'USER' && u.Account_Status !== 'Inactive'
+          );
+      const sent = new Set<string>();
+      for (const person of recipients) {
+        const lower = person.Login_ID?.toLowerCase();
+        if (lower && !sent.has(lower)) {
+          sent.add(lower);
+          triggerEmailNotification({
+            to: person.Login_ID,
+            subject: `[IRAMS] Escalation — Returned to In Progress: ${existingComplaint.Reference_No}`,
+            heading: 'Complaint Unresolved — Escalation Feedback Submitted',
+            referenceNo: existingComplaint.Reference_No,
+            statusLabel: 'In Progress',
+            summary: `User reported the issue persists. Escalation reason: ${trimmedDetails}`,
+            actionUrl: complaintUrl,
+          });
+        }
+      }
+    } else if (complainant?.Login_ID) {
+      triggerEmailNotification({
+        to: complainant.Login_ID,
+        subject: `[IRAMS] Complaint Closed: ${existingComplaint.Reference_No}`,
+        heading: 'IT Complaint Formally Closed',
+        referenceNo: existingComplaint.Reference_No,
+        statusLabel: 'Closed',
+        summary: `Thank you for confirming resolution. Verification note: ${trimmedDetails}`,
+        actionUrl: complaintUrl,
+      });
+    }
+
     return { error: null };
   };
 

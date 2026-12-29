@@ -56,9 +56,10 @@ export default function ReportsPage() {
   });
 
   const total = filtered.length;
-  const resolvedOrClosed = filtered.filter(
-    (c) => c.Current_Status === 'Completed' || c.Current_Status === 'Closed'
-  ).length;
+  const completedCount = filtered.filter((c) => c.Current_Status === 'Completed').length;
+  const closedCount = filtered.filter((c) => c.Current_Status === 'Closed').length;
+  const monitoringCount = filtered.filter((c) => c.Current_Status === 'In Monitoring').length;
+  const cancelledCount = filtered.filter((c) => c.Current_Status === 'Cancelled').length;
   const overdueCount = filtered.filter((c) => {
     const mon = state.monitoring.find((m) => m.Complaint_ID === c.Complaint_ID);
     return mon
@@ -232,7 +233,7 @@ export default function ReportsPage() {
             <option value="Open">Open</option>
             <option value="Assigned to Contractor">Assigned to Contractor</option>
             <option value="In Progress">In Progress</option>
-            <option value="In Monitoring">In Monitoring</option>
+            <option value="In Monitoring">In Monitoring (KIV - 30 Days)</option>
             <option value="Completed">Completed</option>
             <option value="Closed">Closed</option>
             <option value="Cancelled">Cancelled</option>
@@ -256,7 +257,7 @@ export default function ReportsPage() {
       </div>
 
       {/* Segmented Summary Strip */}
-      <div className="bg-white border border-slate-200 rounded-lg grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+      <div className="bg-white border border-slate-200 rounded-lg grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
         <div className="px-4 py-3.5">
           <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
             {t('totalComplaints')}
@@ -265,10 +266,34 @@ export default function ReportsPage() {
         </div>
         <div className="px-4 py-3.5">
           <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-            {t('resolvedClosed')}
+            In Monitoring
           </div>
-          <div className="text-2xl font-semibold text-[#15803D] tabular-nums mt-1">
-            {resolvedOrClosed}
+          <div className="text-2xl font-semibold text-[#A855F7] tabular-nums mt-1">
+            {monitoringCount}
+          </div>
+        </div>
+        <div className="px-4 py-3.5">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+            Completed
+          </div>
+          <div className="text-2xl font-semibold text-[#22C55E] tabular-nums mt-1">
+            {completedCount}
+          </div>
+        </div>
+        <div className="px-4 py-3.5">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+            Closed
+          </div>
+          <div className="text-2xl font-semibold text-[#6B7280] tabular-nums mt-1">
+            {closedCount}
+          </div>
+        </div>
+        <div className="px-4 py-3.5">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+            Cancelled
+          </div>
+          <div className="text-2xl font-semibold text-rose-600 tabular-nums mt-1">
+            {cancelledCount}
           </div>
         </div>
         <div className="px-4 py-3.5">

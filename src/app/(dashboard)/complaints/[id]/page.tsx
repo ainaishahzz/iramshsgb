@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ArrowLeft, CheckCircle2 } from 'lucide-react';
@@ -28,7 +28,7 @@ export default function ComplaintDetailPage() {
   } = usePrototype();
   const { t } = useLanguage();
 
-  const [assigneeId, setAssigneeId] = useState<number>(3);
+  const [assigneeId, setAssigneeId] = useState<number>(0);
   const [supportLevel, setSupportLevel] = useState<SupportLevel>('Level 1');
   const [allocatedTeam, setAllocatedTeam] = useState('Level 1 Contractor Team');
   const [allocRemarks, setAllocRemarks] = useState('');
@@ -49,6 +49,15 @@ export default function ComplaintDetailPage() {
 
   const [isResolvedConfirmed, setIsResolvedConfirmed] = useState<boolean>(true);
   const [feedbackDetails, setFeedbackDetails] = useState('');
+
+  const techUsers = state.users.filter((u) => u.Account_Type !== 'USER');
+
+  useEffect(() => {
+    if (techUsers.length > 0 && !techUsers.some((u) => u.User_ID === assigneeId)) {
+      const defaultContractor = techUsers.find((u) => u.Account_Type === 'CONTRACTOR');
+      setAssigneeId((defaultContractor ?? techUsers[0]).User_ID);
+    }
+  }, [techUsers, assigneeId]);
 
   if (!currentUser) return null;
 
@@ -75,14 +84,14 @@ export default function ComplaintDetailPage() {
     .filter((p) => p.Complaint_ID === complaint.Complaint_ID)
     .slice()
     .reverse();
-  const resolution = state.resolutions.find((r) => r.Complaint_ID === complaint.Complaint_ID);
+  const resolutions = state.resolutions.filter((r) => r.Complaint_ID === complaint.Complaint_ID);
+  const resolution = resolutions[resolutions.length - 1] ?? null;
   const feedbackList = state.feedback.filter((f) => f.Complaint_ID === complaint.Complaint_ID);
 
   const slaStatus = monitoring
     ? computeEffectiveSlaStatus(monitoring.SLA_Status, monitoring.Deadline, complaint.Current_Status)
     : 'Pending Triage';
 
-  const techUsers = state.users.filter((u) => u.Account_Type !== 'USER');
   const isUserRole = currentUser.Account_Type === 'USER';
   const isTech = currentUser.Account_Type === 'IT_STAFF' || currentUser.Account_Type === 'CONTRACTOR';
   const isItStaff = currentUser.Account_Type === 'IT_STAFF';
@@ -132,7 +141,11 @@ export default function ComplaintDetailPage() {
 
   const handleResolve = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busyAction || !troubleshootingActions.trim() || !resolutionDetails.trim()) return;
+    if (busyAction) return;
+    if (!troubleshootingActions.trim() || !resolutionDetails.trim()) {
+      setActionError('Please enter both Troubleshooting Actions and Resolution Summary.');
+      return;
+    }
     setBusyAction(true);
     setActionError('');
     setActionSuccess('');
@@ -158,7 +171,15 @@ export default function ComplaintDetailPage() {
 
   const handleFeedback = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busyAction || !feedbackDetails.trim()) return;
+    if (busyAction) return;
+    if (!feedbackDetails.trim()) {
+      setActionError(
+        isResolvedConfirmed
+          ? 'Please enter your verification comment.'
+          : 'An escalation reason is required when reporting an unresolved issue.'
+      );
+      return;
+    }
     setBusyAction(true);
     setActionError('');
     setActionSuccess('');
@@ -173,7 +194,25 @@ export default function ComplaintDetailPage() {
       return;
     }
     setFeedbackDetails('');
-    setActionSuccess('Feedback submitted.');
+    setActionSuccess(
+      isResolvedConfirmed
+        ? 'Resolution confirmed and verification feedback saved.'
+        : 'Escalation feedback submitted. Complaint returned to In Progress.'
+    );
+  };
+
+  const handleQuickStatus = async (status: ComplaintStatus, note: string) => {
+    if (busyAction) return;
+    setBusyAction(true);
+    setActionError('');
+    setActionSuccess('');
+    const { error } = await updateComplaintStatus(complaint.Complaint_ID, status, note);
+    setBusyAction(false);
+    if (error) {
+      setActionError(error);
+      return;
+    }
+    setActionSuccess(`Complaint status updated to ${status}.`);
   };
 
   return (
@@ -207,27 +246,21 @@ export default function ComplaintDetailPage() {
           <div className="flex items-center gap-2">
             <button
               type="button"
+              disabled={busyAction}
               onClick={() =>
-                updateComplaintStatus(
-                  complaint.Complaint_ID,
-                  'Closed',
-                  'Ditutup secara rasmi oleh Pegawai Unit IT.'
-                )
+                handleQuickStatus('Closed', 'Ditutup secara rasmi oleh Pegawai Unit IT.')
               }
-              className="px-3 py-1.5 rounded-md bg-[#0A1A3C] hover:bg-[#0F2E7A] text-white text-xs font-medium transition"
+              className="px-3 py-1.5 rounded-md bg-[#0A1A3C] hover:bg-[#0F2E7A] disabled:opacity-60 text-white text-xs font-medium transition"
             >
               {t('closeTicket')}
             </button>
             <button
               type="button"
+              disabled={busyAction}
               onClick={() =>
-                updateComplaintStatus(
-                  complaint.Complaint_ID,
-                  'Cancelled',
-                  'Aduan dibatalkan (duplikasi / tidak sah).'
-                )
+                handleQuickStatus('Cancelled', 'Aduan dibatalkan (duplikasi / tidak sah).')
               }
-              className="px-3 py-1.5 rounded-md border border-slate-300 text-rose-700 hover:bg-rose-50 text-xs font-medium transition"
+              className="px-3 py-1.5 rounded-md border border-slate-300 text-rose-700 hover:bg-rose-50 disabled:opacity-60 text-xs font-medium transition"
             >
               {t('cancelTicket')}
             </button>
@@ -325,6 +358,32 @@ export default function ComplaintDetailPage() {
                   <span className="text-slate-700">{resolution.Equipment_Replacement_Details}</span>
                 </div>
               )}
+              {resolutions.length > 1 && (
+                <div className="pt-3 border-t border-slate-100 space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Previous Resolution Attempts ({resolutions.length - 1})
+                  </div>
+                  {resolutions
+                    .slice(0, -1)
+                    .reverse()
+                    .map((prev) => (
+                      <div
+                        key={prev.Resolution_ID}
+                        className="text-xs bg-slate-50 border border-slate-200 rounded p-2.5 space-y-0.5"
+                      >
+                        <div className="flex justify-between text-[11px] text-slate-500 tabular-nums">
+                          <span className="font-medium text-slate-700">
+                            {prev.Troubleshooting_Method}
+                          </span>
+                          <span>
+                            {prev.Completion_Date} {prev.Completion_Time}
+                          </span>
+                        </div>
+                        <p className="text-slate-600">{prev.Resolution_Details}</p>
+                      </div>
+                    ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -354,19 +413,32 @@ export default function ComplaintDetailPage() {
                     <span className="font-medium text-amber-700">{t('issuePersistsReopen')}</span>
                   </label>
                 </div>
-                <textarea
-                  rows={2}
-                  value={feedbackDetails}
-                  onChange={(e) => setFeedbackDetails(e.target.value)}
-                  placeholder="..."
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
-                  required
-                />
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    {isResolvedConfirmed
+                      ? 'Verification Comment (Required)'
+                      : 'Escalation Reason (Required — explain why the issue persists)'}{' '}
+                    <span className="text-red-500">*</span>
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={feedbackDetails}
+                    onChange={(e) => setFeedbackDetails(e.target.value)}
+                    placeholder={
+                      isResolvedConfirmed
+                        ? 'Confirm the issue is resolved...'
+                        : 'Explain why the issue remains unresolved, what happened after troubleshooting, and any additional details...'
+                    }
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
+                    required
+                  />
+                </div>
                 <button
                   type="submit"
-                  className="px-3.5 py-2 rounded-md bg-[#1857D6] hover:bg-[#0F2E7A] text-white text-xs font-medium transition"
+                  disabled={busyAction}
+                  className="px-3.5 py-2 rounded-md bg-[#1857D6] hover:bg-[#0F2E7A] disabled:opacity-60 text-white text-xs font-medium transition"
                 >
-                  {t('submitVerification')}
+                  {busyAction ? 'Submitting...' : t('submitVerification')}
                 </button>
               </form>
             </div>

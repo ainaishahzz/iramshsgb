@@ -43,10 +43,10 @@ export function ComplaintStatusBadge({ status }: { status: ComplaintStatus }) {
   const style = COMPLAINT_STATUS_STYLES[status];
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium border ${style.badge}`}
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium border whitespace-nowrap ${style.badge}`}
     >
-      <span className={`w-1.5 h-1.5 rounded-full ${style.dot}`} />
-      {status === 'In Monitoring' ? 'In Monitoring (KIV)' : status}
+      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.dot}`} />
+      {status === 'In Monitoring' ? 'In Monitoring (KIV - 30 Days)' : status}
     </span>
   );
 }

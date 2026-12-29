@@ -4,6 +4,7 @@ import {
   Asset,
   Complaint,
   ComplaintAllocation,
+  ComplaintCategory,
   ComplaintFeedback,
   ComplaintMonitoring,
   ComplaintProgress,
@@ -14,7 +15,29 @@ import {
   SupportLevel,
   User,
 } from '@/types/irams';
-import { INITIAL_PROTOTYPE_STATE } from '@/lib/mock-data';
+
+const IRAMS_CATEGORIES: ComplaintCategory[] = [
+  {
+    Category_ID: 1,
+    Category_Name: 'Komputer / Notebook',
+    Category_Description: 'Desktop PC, monitor, laptop, UPS, keyboard, and workstation issues',
+  },
+  {
+    Category_ID: 2,
+    Category_Name: 'Pencetak',
+    Category_Description: 'Laser printer, thermal barcode printer, toner, or paper jam faults',
+  },
+  {
+    Category_ID: 3,
+    Category_Name: 'Internet',
+    Category_Description: 'LAN port, hospital Wi-Fi, network switch, or 1GovNet connectivity',
+  },
+  {
+    Category_ID: 4,
+    Category_Name: 'Lain-lain',
+    Category_Description: 'HIS/KKM applications, ID resets, or other ICT issues',
+  },
+];
 
 export type DbUserRole = 'Hospital Staff' | 'IT Staff' | 'IT Contractor';
 
@@ -245,7 +268,7 @@ export async function loadSupabaseIramsState(
     };
   });
 
-  const categories = INITIAL_PROTOTYPE_STATE.categories;
+  const categories = IRAMS_CATEGORIES;
   const findCategoryId = (name: string) => {
     const match = categories.find((c) => c.Category_Name.toLowerCase() === name.toLowerCase());
     return match?.Category_ID ?? 4;

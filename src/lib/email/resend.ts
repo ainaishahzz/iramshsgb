@@ -15,7 +15,20 @@ export interface SendIramsEmailResult {
   sent: boolean;
   id?: string;
   provider?: 'smtp' | 'resend';
+  fallbackUsed?: boolean;
+  smtpError?: string;
   error?: string;
+}
+
+function isAmbiguousSmtpTimeout(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: string; command?: string; responseCode?: number };
+  // If we timed out right at/after DATA transmission, delivery outcome is ambiguous;
+  // do not blindly resend via fallback to avoid duplicate emails.
+  if ((e.code === 'ETIMEDOUT' || e.code === 'ESOCKET') && e.command === 'DATA') {
+    return true;
+  }
+  return false;
 }
 
 function escapeHtml(value: string): string {
@@ -67,10 +80,13 @@ function buildEmailContent(input: SendIramsEmailInput, intendedToNotice?: string
 }
 
 export async function sendIramsEmail(input: SendIramsEmailInput): Promise<SendIramsEmailResult> {
-  const smtpUser = process.env.SMTP_USER?.trim();
-  const smtpPass = process.env.SMTP_PASS?.replace(/\s+/g, '');
+  const smtpUser = (process.env.SMTP_USER ?? process.env.GMAIL_USER)?.trim();
+  const smtpPass = (process.env.SMTP_PASS ?? process.env.GMAIL_APP_PASSWORD)?.replace(/\s+/g, '');
+  const apiKey = process.env.RESEND_API_KEY?.trim();
 
-  // Option A: Gmail / Custom SMTP (can send to any recipient without a verified custom domain)
+  let smtpFailureReason: string | undefined;
+
+  // Step 1: Attempt Primary Provider — Gmail / Custom SMTP (Nodemailer)
   if (smtpUser && smtpPass) {
     const smtpHost = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
     const smtpPort = Number(process.env.SMTP_PORT || '465');
@@ -83,6 +99,9 @@ export async function sendIramsEmail(input: SendIramsEmailInput): Promise<SendIr
         host: smtpHost,
         port: smtpPort,
         secure: smtpSecure,
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
         auth: {
           user: smtpUser,
           pass: smtpPass,
@@ -97,23 +116,35 @@ export async function sendIramsEmail(input: SendIramsEmailInput): Promise<SendIr
         text,
       });
 
-      return { sent: true, id: info.messageId, provider: 'smtp' };
+      // Step 2: SMTP succeeded — stop here (do NOT trigger Resend)
+      return { sent: true, id: info.messageId, provider: 'smtp', fallbackUsed: false };
     } catch (err) {
-      return {
-        sent: false,
-        provider: 'smtp',
-        error: err instanceof Error ? err.message : 'Failed to send email via SMTP.',
-      };
+      smtpFailureReason = err instanceof Error ? err.message : 'Failed to send email via SMTP.';
+      console.warn('[IRAMS Email] Primary SMTP failed:', smtpFailureReason);
+
+      // Guard against duplicate email on ambiguous post-DATA SMTP timeout
+      if (isAmbiguousSmtpTimeout(err)) {
+        return {
+          sent: false,
+          provider: 'smtp',
+          smtpError: smtpFailureReason,
+          error:
+            'SMTP timed out during message transmission; fallback skipped to avoid duplicate delivery.',
+        };
+      }
+      // Otherwise fall through to Step 3: Resend fallback
     }
   }
 
-  // Option B: Resend fallback (kept intact for verified custom domain or test inbox routing)
-  const apiKey = process.env.RESEND_API_KEY;
+  // Step 3: Fallback Provider — Resend API
   if (!apiKey) {
     return {
       sent: false,
-      error:
-        'No email provider configured. Set SMTP_USER and SMTP_PASS (Gmail App Password) or RESEND_API_KEY in .env.local / deployment settings.',
+      provider: smtpFailureReason ? 'smtp' : undefined,
+      smtpError: smtpFailureReason,
+      error: smtpFailureReason
+        ? `SMTP failed (${smtpFailureReason}) and Resend fallback is not configured.`
+        : 'No email provider configured. Set SMTP_USER and SMTP_PASS (Gmail App Password) or RESEND_API_KEY in .env.local / deployment settings.',
     };
   }
 
@@ -137,15 +168,37 @@ export async function sendIramsEmail(input: SendIramsEmailInput): Promise<SendIr
     });
 
     if (error) {
-      return { sent: false, provider: 'resend', error: error.message };
+      console.warn('[IRAMS Email] Resend fallback failed:', error.message);
+      return {
+        sent: false,
+        provider: 'resend',
+        fallbackUsed: Boolean(smtpFailureReason),
+        smtpError: smtpFailureReason,
+        error: smtpFailureReason
+          ? `SMTP failed (${smtpFailureReason}); Resend fallback failed (${error.message}).`
+          : error.message,
+      };
     }
 
-    return { sent: true, id: data?.id, provider: 'resend' };
+    // Step 4: Resend succeeded
+    return {
+      sent: true,
+      id: data?.id,
+      provider: 'resend',
+      fallbackUsed: Boolean(smtpFailureReason),
+      smtpError: smtpFailureReason,
+    };
   } catch (err) {
+    const resendErr = err instanceof Error ? err.message : 'Failed to send email via Resend.';
+    console.warn('[IRAMS Email] Resend fallback failed:', resendErr);
     return {
       sent: false,
       provider: 'resend',
-      error: err instanceof Error ? err.message : 'Failed to send email via Resend.',
+      fallbackUsed: Boolean(smtpFailureReason),
+      smtpError: smtpFailureReason,
+      error: smtpFailureReason
+        ? `SMTP failed (${smtpFailureReason}); Resend fallback failed (${resendErr}).`
+        : resendErr,
     };
   }
 }
