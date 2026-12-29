@@ -42,12 +42,12 @@ export async function POST(request: Request) {
 
     if (!result.sent) {
       return NextResponse.json(
-        { sent: false, error: result.error },
-        { status: result.error?.includes('not configured') ? 503 : 502 }
+        { sent: false, provider: result.provider, error: result.error },
+        { status: result.error?.includes('not configured') || result.error?.includes('No email provider configured') ? 503 : 502 }
       );
     }
 
-    return NextResponse.json({ sent: true, id: result.id }, { status: 200 });
+    return NextResponse.json({ sent: true, provider: result.provider, id: result.id }, { status: 200 });
   } catch (err) {
     return NextResponse.json(
       { sent: false, error: err instanceof Error ? err.message : 'Email notification failed.' },

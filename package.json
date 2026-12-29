@@ -13,12 +13,14 @@
     "@supabase/supabase-js": "^2.121.0",
     "lucide-react": "^0.460.0",
     "next": "14.2.18",
+    "nodemailer": "^11.4.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "resend": "^6.51.2"
   },
   "devDependencies": {
     "@types/node": "^20",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^18",
     "@types/react-dom": "^18",
     "autoprefixer": "^10.4.20",
