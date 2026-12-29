@@ -1,5 +1,6 @@
 -- ============================================================================
 -- IRAMS: IT Contractor as First Receiver of New Hospital Staff Complaints
+-- Zero-recursion RLS using SECURITY DEFINER helper functions
 -- Matched to live PKs:
 --   users.user_id, complaints.complaints_id, complaint_management.management_id
 -- ============================================================================
@@ -9,12 +10,92 @@
 GRANT USAGE ON SCHEMA public TO service_role;
 GRANT SELECT, INSERT, UPDATE ON public.users TO service_role;
 
--- 2. Allow IT Contractor to view:
---    - all unassigned 'Open' complaints (first receiver after User submits)
---    - complaints assigned to them
---    - complaints they personally submitted
-DROP POLICY IF EXISTS "complaints_select_by_role" ON public.complaints;
+-- 2. SECURITY DEFINER helper functions (prevent RLS infinite recursion)
+CREATE OR REPLACE FUNCTION public.is_complaint_assigned_to_me(p_complaint_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.complaint_management cm
+    WHERE cm.complaint_id = p_complaint_id
+      AND cm.assigned_to = auth.uid()
+  );
+$$;
 
+CREATE OR REPLACE FUNCTION public.is_complaint_managed_by_me(p_complaint_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.complaint_management cm
+    WHERE cm.complaint_id = p_complaint_id
+      AND (cm.assigned_to = auth.uid() OR cm.assigned_by = auth.uid())
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_complaint_open(p_complaint_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.complaints c
+    WHERE c.complaints_id = p_complaint_id
+      AND c.status = 'Open'
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_complaint_owned_by_me(p_complaint_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.complaints c
+    WHERE c.complaints_id = p_complaint_id
+      AND c.user_id = auth.uid()
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_complainant_visible_to_contractor(p_user_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.complaints c
+    WHERE c.user_id = p_user_id
+      AND (
+        c.status = 'Open'
+        OR EXISTS (
+          SELECT 1
+          FROM public.complaint_management cm
+          WHERE cm.complaint_id = c.complaints_id
+            AND cm.assigned_to = auth.uid()
+        )
+      )
+  );
+$$;
+
+-- 3. Complaints policies (no direct cross-table RLS subqueries)
+DROP POLICY IF EXISTS "complaints_select_by_role" ON public.complaints;
 CREATE POLICY "complaints_select_by_role"
   ON public.complaints FOR SELECT
   TO authenticated
@@ -25,19 +106,12 @@ CREATE POLICY "complaints_select_by_role"
       public.get_my_role() = 'IT Contractor'
       AND (
         status = 'Open'
-        OR EXISTS (
-          SELECT 1 FROM public.complaint_management cm
-          WHERE cm.complaint_id = complaints.complaints_id
-            AND cm.assigned_to = auth.uid()
-        )
+        OR public.is_complaint_managed_by_me(complaints_id)
       )
     )
   );
 
--- 3. Allow IT Contractor to update unassigned 'Open' or assigned complaints,
---    and enforce status permissions in RLS (cannot set Closed or Cancelled!)
 DROP POLICY IF EXISTS "complaints_update_by_role" ON public.complaints;
-
 CREATE POLICY "complaints_update_by_role"
   ON public.complaints FOR UPDATE
   TO authenticated
@@ -47,11 +121,7 @@ CREATE POLICY "complaints_update_by_role"
       public.get_my_role() = 'IT Contractor'
       AND (
         status = 'Open'
-        OR EXISTS (
-          SELECT 1 FROM public.complaint_management cm
-          WHERE cm.complaint_id = complaints.complaints_id
-            AND cm.assigned_to = auth.uid()
-        )
+        OR public.is_complaint_assigned_to_me(complaints_id)
       )
     )
   )
@@ -63,9 +133,8 @@ CREATE POLICY "complaints_update_by_role"
     )
   );
 
--- 4. Allow IT Contractor to view complainant info (and IT Staff/Contractor directory for referral)
+-- 4. Users policies (IT Contractor can view IT directory + relevant complainants)
 DROP POLICY IF EXISTS "users_select_by_role" ON public.users;
-
 CREATE POLICY "users_select_by_role"
   ON public.users FOR SELECT
   TO authenticated
@@ -76,24 +145,12 @@ CREATE POLICY "users_select_by_role"
       public.get_my_role() = 'IT Contractor'
       AND (
         role IN ('IT Staff', 'IT Contractor')
-        OR EXISTS (
-          SELECT 1 FROM public.complaints c
-          WHERE c.user_id = users.user_id
-            AND (
-              c.status = 'Open'
-              OR EXISTS (
-                SELECT 1 FROM public.complaint_management cm
-                WHERE cm.complaint_id = c.complaints_id
-                  AND cm.assigned_to = auth.uid()
-              )
-            )
-        )
+        OR public.is_complainant_visible_to_contractor(user_id)
       )
     )
   );
 
--- 5. Allow IT Contractor to view and insert assignment/referral records
---    (accepting new Open complaints, reassigning to another contractor, referring to IT Staff)
+-- 5. Complaint Management policies (IT Contractor can view & insert assignment/referral)
 DROP POLICY IF EXISTS "mgmt_select_by_role" ON public.complaint_management;
 CREATE POLICY "mgmt_select_by_role"
   ON public.complaint_management FOR SELECT
@@ -104,11 +161,7 @@ CREATE POLICY "mgmt_select_by_role"
     OR assigned_by = auth.uid()
     OR (
       public.get_my_role() = 'IT Contractor'
-      AND EXISTS (
-        SELECT 1 FROM public.complaints c
-        WHERE c.complaints_id = complaint_management.complaint_id
-          AND c.status = 'Open'
-      )
+      AND public.is_complaint_open(complaint_id)
     )
   );
 
@@ -122,27 +175,19 @@ CREATE POLICY "mgmt_insert_it_and_contractor"
     AND public.get_my_role() IN ('IT Staff', 'IT Contractor')
   );
 
--- 6. Allow IT Contractor to read/log progress on Open or assigned complaints
+-- 6. Complaint Progress policies
 DROP POLICY IF EXISTS "progress_select_by_role" ON public.complaint_progress;
 CREATE POLICY "progress_select_by_role"
   ON public.complaint_progress FOR SELECT
   TO authenticated
   USING (
     public.get_my_role() = 'IT Staff'
-    OR EXISTS (
-      SELECT 1 FROM public.complaints c
-      WHERE c.complaints_id = complaint_progress.complaint_id
-        AND (
-          c.user_id = auth.uid()
-          OR (public.get_my_role() = 'IT Contractor' AND c.status = 'Open')
-        )
-    )
+    OR public.is_complaint_owned_by_me(complaint_id)
     OR (
       public.get_my_role() = 'IT Contractor'
-      AND EXISTS (
-        SELECT 1 FROM public.complaint_management cm
-        WHERE cm.complaint_id = complaint_progress.complaint_id
-          AND cm.assigned_to = auth.uid()
+      AND (
+        public.is_complaint_open(complaint_id)
+        OR public.is_complaint_managed_by_me(complaint_id)
       )
     )
   );
@@ -155,31 +200,19 @@ CREATE POLICY "progress_insert_by_role"
     updated_by = auth.uid()
     AND (
       public.get_my_role() = 'IT Staff'
-      OR EXISTS (
-        SELECT 1 FROM public.complaints c
-        WHERE c.complaints_id = complaint_progress.complaint_id
-          AND (
-            (c.user_id = auth.uid() AND status = 'Open')
-            OR (
-              public.get_my_role() = 'IT Contractor'
-              AND status IN ('Open', 'Assigned to Contractor', 'In Progress', 'In Monitoring', 'Completed')
-              AND c.status = 'Open'
-            )
-          )
-      )
+      OR (public.is_complaint_owned_by_me(complaint_id) AND status = 'Open')
       OR (
         public.get_my_role() = 'IT Contractor'
         AND status IN ('Open', 'Assigned to Contractor', 'In Progress', 'In Monitoring', 'Completed')
-        AND EXISTS (
-          SELECT 1 FROM public.complaint_management cm
-          WHERE cm.complaint_id = complaint_progress.complaint_id
-            AND (cm.assigned_to = auth.uid() OR cm.assigned_by = auth.uid())
+        AND (
+          public.is_complaint_open(complaint_id)
+          OR public.is_complaint_managed_by_me(complaint_id)
         )
       )
     )
   );
 
--- 7. Allow IT Contractor to view feedback/escalation reasons on assigned complaints
+-- 7. Complaint Feedback policies
 DROP POLICY IF EXISTS "feedback_select_by_role" ON public.complaint_feedback;
 CREATE POLICY "feedback_select_by_role"
   ON public.complaint_feedback FOR SELECT
@@ -189,10 +222,6 @@ CREATE POLICY "feedback_select_by_role"
     OR public.get_my_role() = 'IT Staff'
     OR (
       public.get_my_role() = 'IT Contractor'
-      AND EXISTS (
-        SELECT 1 FROM public.complaint_management cm
-        WHERE cm.complaint_id = complaint_feedback.complaint_id
-          AND cm.assigned_to = auth.uid()
-      )
+      AND public.is_complaint_managed_by_me(complaint_id)
     )
   );
