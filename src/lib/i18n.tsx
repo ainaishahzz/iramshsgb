@@ -233,7 +233,6 @@ const TRANSLATIONS = {
     complaintLocation: 'Complaint Location',
     appName: 'Application Name (HIS / KKM)',
     problemDesc: 'Problem Description',
-    noUploadNote: 'Note: File and image attachments are disabled per HSgB server storage policy.',
     submitComplaint: 'Submit Complaint',
     // Ticket Detail
     loggedOn: 'Logged',
@@ -516,7 +515,6 @@ const TRANSLATIONS = {
     complaintLocation: 'Lokasi Aduan',
     appName: 'Nama Aplikasi (HIS / KKM)',
     problemDesc: 'Keterangan Masalah',
-    noUploadNote: 'Nota: Muat naik fail dan gambar dinyahaktifkan mengikut dasar storan pelayan HSgB.',
     submitComplaint: 'Hantar Aduan',
     // Ticket Detail
     loggedOn: 'Didaftarkan',
