@@ -6,11 +6,7 @@ import { usePrototype } from '@/lib/prototype-store';
 import { useLanguage } from '@/lib/i18n';
 import { createClient } from '@/lib/supabase/client';
 import { AccountType } from '@/types/irams';
-import {
-  HSGB_DEPARTMENT_RECORDS,
-  formatDepartmentLabel,
-  isListedDepartment,
-} from '@/lib/departments';
+import { IRAMS_DEPARTMENT_RECORDS, isListedDepartment } from '@/lib/constants/departments';
 import { IRAMS_POSITION_RECORDS, isListedPosition } from '@/lib/constants/positions';
 
 const ROLE_DISPLAY: Record<AccountType, string> = {
@@ -193,13 +189,13 @@ export default function ProfilePage() {
               className="w-full px-3 py-2 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
               required
             >
-              <option value="">-- Select Department / Pilih Jabatan --</option>
+              <option value="">-- Pilih Jabatan --</option>
               {department && !isListedDepartment(department) && (
                 <option value={department}>{department}</option>
               )}
-              {HSGB_DEPARTMENT_RECORDS.map((dept) => (
-                <option key={dept.id} value={dept.value}>
-                  {formatDepartmentLabel(dept)}
+              {IRAMS_DEPARTMENT_RECORDS.map((dept) => (
+                <option key={dept.id} value={dept.name}>
+                  {dept.name}
                 </option>
               ))}
             </select>

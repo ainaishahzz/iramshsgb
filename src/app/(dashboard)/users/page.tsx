@@ -15,11 +15,10 @@ import { usePrototype } from '@/lib/prototype-store';
 import { useLanguage } from '@/lib/i18n';
 import { AccountStatus, AccountType, User } from '@/types/irams';
 import {
-  HSGB_DEPARTMENT_RECORDS,
-  formatDepartmentLabel,
+  IRAMS_DEPARTMENT_RECORDS,
   getDepartmentDisplayLabel,
   isListedDepartment,
-} from '@/lib/departments';
+} from '@/lib/constants/departments';
 import {
   IRAMS_POSITION_RECORDS,
   getPositionDisplayLabel,
@@ -326,10 +325,10 @@ export default function UsersPage() {
                   className="w-full px-3 py-1.5 border border-slate-300 rounded-md bg-white"
                   required
                 >
-                  <option value="">-- Select Department / Pilih Jabatan --</option>
-                  {HSGB_DEPARTMENT_RECORDS.map((dept) => (
-                    <option key={dept.id} value={dept.value}>
-                      {formatDepartmentLabel(dept)}
+                  <option value="">-- Pilih Jabatan --</option>
+                  {IRAMS_DEPARTMENT_RECORDS.map((dept) => (
+                    <option key={dept.id} value={dept.name}>
+                      {dept.name}
                     </option>
                   ))}
                 </select>
@@ -704,13 +703,13 @@ export default function UsersPage() {
                       className="w-full px-3 py-1.5 border border-slate-300 rounded-md bg-white"
                       required
                     >
-                      <option value="">-- Select Department / Pilih Jabatan --</option>
+                      <option value="">-- Pilih Jabatan --</option>
                       {editDepartment && !isListedDepartment(editDepartment) && (
                         <option value={editDepartment}>{editDepartment}</option>
                       )}
-                      {HSGB_DEPARTMENT_RECORDS.map((dept) => (
-                        <option key={dept.id} value={dept.value}>
-                          {formatDepartmentLabel(dept)}
+                      {IRAMS_DEPARTMENT_RECORDS.map((dept) => (
+                        <option key={dept.id} value={dept.name}>
+                          {dept.name}
                         </option>
                       ))}
                     </select>
