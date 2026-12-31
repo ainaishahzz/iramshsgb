@@ -11,6 +11,7 @@ import {
   formatDepartmentLabel,
   isListedDepartment,
 } from '@/lib/departments';
+import { IRAMS_POSITION_RECORDS, isListedPosition } from '@/lib/constants/positions';
 
 const ROLE_DISPLAY: Record<AccountType, string> = {
   USER: 'Hospital Staff (USER)',
@@ -206,12 +207,21 @@ export default function ProfilePage() {
 
           <div>
             <label className="block font-medium text-slate-700 mb-1">{t('positionGrade')}</label>
-            <input
-              type="text"
+            <select
               value={positionGrade}
               onChange={(e) => setPositionGrade(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
-            />
+              className="w-full px-3 py-2 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
+            >
+              <option value="">-- Pilih Jawatan --</option>
+              {positionGrade && !isListedPosition(positionGrade) && (
+                <option value={positionGrade}>{positionGrade}</option>
+              )}
+              {IRAMS_POSITION_RECORDS.map((pos) => (
+                <option key={pos.id} value={pos.name}>
+                  {pos.name}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>

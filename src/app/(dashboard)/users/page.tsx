@@ -20,6 +20,11 @@ import {
   getDepartmentDisplayLabel,
   isListedDepartment,
 } from '@/lib/departments';
+import {
+  IRAMS_POSITION_RECORDS,
+  getPositionDisplayLabel,
+  isListedPosition,
+} from '@/lib/constants/positions';
 
 type DbRole = 'Hospital Staff' | 'IT Staff' | 'IT Contractor';
 
@@ -333,13 +338,18 @@ export default function UsersPage() {
                 <label className="block font-medium text-slate-700 mb-1">
                   {t('positionGrade')}
                 </label>
-                <input
-                  type="text"
+                <select
                   value={regPosition}
                   onChange={(e) => setRegPosition(e.target.value)}
-                  placeholder="e.g. Jururawat U29"
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-md"
-                />
+                  className="w-full px-3 py-1.5 border border-slate-300 rounded-md bg-white"
+                >
+                  <option value="">-- Pilih Jawatan --</option>
+                  {IRAMS_POSITION_RECORDS.map((pos) => (
+                    <option key={pos.id} value={pos.name}>
+                      {pos.name}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
@@ -519,7 +529,9 @@ export default function UsersPage() {
                         <div className="text-slate-800">
                           {getDepartmentDisplayLabel(u.Department)}
                         </div>
-                        <div className="text-[11px] text-slate-500">{u.Position_Grade}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {getPositionDisplayLabel(u.Position_Grade)}
+                        </div>
                       </td>
                       <td className="py-2.5 px-4 text-slate-600 tabular-nums whitespace-nowrap">
                         {u.Contact_Number} (Ext. {u.Extension_Number ?? '-'})
@@ -613,7 +625,9 @@ export default function UsersPage() {
                   </div>
                   <div>
                     <span className="text-slate-400 block">Position / Grade</span>
-                    <span className="text-slate-800">{selectedUser.Position_Grade}</span>
+                    <span className="text-slate-800">
+                      {getPositionDisplayLabel(selectedUser.Position_Grade)}
+                    </span>
                   </div>
                   <div>
                     <span className="text-slate-400 block">Contact &amp; Ext</span>
@@ -703,12 +717,21 @@ export default function UsersPage() {
                   </div>
                   <div>
                     <label className="block font-medium text-slate-700 mb-1">Position / Grade</label>
-                    <input
-                      type="text"
+                    <select
                       value={editPosition}
                       onChange={(e) => setEditPosition(e.target.value)}
-                      className="w-full px-3 py-1.5 border border-slate-300 rounded-md"
-                    />
+                      className="w-full px-3 py-1.5 border border-slate-300 rounded-md bg-white"
+                    >
+                      <option value="">-- Pilih Jawatan --</option>
+                      {editPosition && !isListedPosition(editPosition) && (
+                        <option value={editPosition}>{editPosition}</option>
+                      )}
+                      {IRAMS_POSITION_RECORDS.map((pos) => (
+                        <option key={pos.id} value={pos.name}>
+                          {pos.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div>
                     <label className="block font-medium text-slate-700 mb-1">Contact Number</label>
