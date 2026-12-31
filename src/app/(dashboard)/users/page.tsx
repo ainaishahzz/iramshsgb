@@ -14,7 +14,12 @@ import {
 import { usePrototype } from '@/lib/prototype-store';
 import { useLanguage } from '@/lib/i18n';
 import { AccountStatus, AccountType, User } from '@/types/irams';
-import { HSGB_DEPARTMENTS, isListedDepartment } from '@/lib/departments';
+import {
+  HSGB_DEPARTMENT_RECORDS,
+  formatDepartmentLabel,
+  getDepartmentDisplayLabel,
+  isListedDepartment,
+} from '@/lib/departments';
 
 type DbRole = 'Hospital Staff' | 'IT Staff' | 'IT Contractor';
 
@@ -94,7 +99,7 @@ export default function UsersPage() {
       String(u.User_ID),
       u.Staff_ID ?? '',
       u.Name,
-      u.Department,
+      getDepartmentDisplayLabel(u.Department),
       u.Login_ID,
       u.Work_Location,
     ]
@@ -316,10 +321,10 @@ export default function UsersPage() {
                   className="w-full px-3 py-1.5 border border-slate-300 rounded-md bg-white"
                   required
                 >
-                  <option value="">-- Select Department --</option>
-                  {HSGB_DEPARTMENTS.map((dept) => (
-                    <option key={dept} value={dept}>
-                      {dept}
+                  <option value="">-- Select Department / Pilih Jabatan --</option>
+                  {HSGB_DEPARTMENT_RECORDS.map((dept) => (
+                    <option key={dept.id} value={dept.value}>
+                      {formatDepartmentLabel(dept)}
                     </option>
                   ))}
                 </select>
@@ -511,7 +516,9 @@ export default function UsersPage() {
                         <div className="text-[11px] font-mono text-slate-400">{u.Login_ID}</div>
                       </td>
                       <td className="py-2.5 px-4">
-                        <div className="text-slate-800">{u.Department}</div>
+                        <div className="text-slate-800">
+                          {getDepartmentDisplayLabel(u.Department)}
+                        </div>
                         <div className="text-[11px] text-slate-500">{u.Position_Grade}</div>
                       </td>
                       <td className="py-2.5 px-4 text-slate-600 tabular-nums whitespace-nowrap">
@@ -600,7 +607,9 @@ export default function UsersPage() {
                   </div>
                   <div>
                     <span className="text-slate-400 block">Department</span>
-                    <span className="text-slate-800">{selectedUser.Department}</span>
+                    <span className="text-slate-800">
+                      {getDepartmentDisplayLabel(selectedUser.Department)}
+                    </span>
                   </div>
                   <div>
                     <span className="text-slate-400 block">Position / Grade</span>
@@ -681,13 +690,13 @@ export default function UsersPage() {
                       className="w-full px-3 py-1.5 border border-slate-300 rounded-md bg-white"
                       required
                     >
-                      <option value="">-- Select Department --</option>
+                      <option value="">-- Select Department / Pilih Jabatan --</option>
                       {editDepartment && !isListedDepartment(editDepartment) && (
                         <option value={editDepartment}>{editDepartment}</option>
                       )}
-                      {HSGB_DEPARTMENTS.map((dept) => (
-                        <option key={dept} value={dept}>
-                          {dept}
+                      {HSGB_DEPARTMENT_RECORDS.map((dept) => (
+                        <option key={dept.id} value={dept.value}>
+                          {formatDepartmentLabel(dept)}
                         </option>
                       ))}
                     </select>
