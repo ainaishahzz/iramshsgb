@@ -14,6 +14,7 @@ import {
 import { usePrototype } from '@/lib/prototype-store';
 import { useLanguage } from '@/lib/i18n';
 import { AccountStatus, AccountType, User } from '@/types/irams';
+import { HSGB_DEPARTMENTS, isListedDepartment } from '@/lib/departments';
 
 type DbRole = 'Hospital Staff' | 'IT Staff' | 'IT Contractor';
 
@@ -309,13 +310,19 @@ export default function UsersPage() {
                 <label className="block font-medium text-slate-700 mb-1">
                   {t('department')} <span className="text-red-500">*</span>
                 </label>
-                <input
-                  type="text"
+                <select
                   value={regDepartment}
                   onChange={(e) => setRegDepartment(e.target.value)}
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-md"
+                  className="w-full px-3 py-1.5 border border-slate-300 rounded-md bg-white"
                   required
-                />
+                >
+                  <option value="">-- Select Department --</option>
+                  {HSGB_DEPARTMENTS.map((dept) => (
+                    <option key={dept} value={dept}>
+                      {dept}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
@@ -668,13 +675,22 @@ export default function UsersPage() {
                   </div>
                   <div>
                     <label className="block font-medium text-slate-700 mb-1">Department</label>
-                    <input
-                      type="text"
+                    <select
                       value={editDepartment}
                       onChange={(e) => setEditDepartment(e.target.value)}
-                      className="w-full px-3 py-1.5 border border-slate-300 rounded-md"
+                      className="w-full px-3 py-1.5 border border-slate-300 rounded-md bg-white"
                       required
-                    />
+                    >
+                      <option value="">-- Select Department --</option>
+                      {editDepartment && !isListedDepartment(editDepartment) && (
+                        <option value={editDepartment}>{editDepartment}</option>
+                      )}
+                      {HSGB_DEPARTMENTS.map((dept) => (
+                        <option key={dept} value={dept}>
+                          {dept}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div>
                     <label className="block font-medium text-slate-700 mb-1">Position / Grade</label>

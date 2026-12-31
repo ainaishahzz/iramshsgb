@@ -207,7 +207,7 @@ CREATE POLICY "mgmt_select_by_role"
   TO authenticated
   USING (
     public.get_my_role() = 'IT Staff'
-    OR assigned_to = auth.uid()
+    OR assigned_to = auth.uid() 
     OR assigned_by = auth.uid()
     OR (
       public.get_my_role() = 'IT Contractor'
